@@ -11,14 +11,14 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.activity.ComponentActivity
-import androidx.core.app.ActivityCompat
+import android.app.Activity
+
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.concurrent.thread
 
 // ধাপ ১: শুধু মাইক থেকে রেকর্ড করা যাচাই। ট্রান্সক্রিপশন পরের ধাপে যোগ হবে।
-class MainActivity : ComponentActivity() {
+class MainActivity : Activity() {
 
     private val sampleRate = 16000
     private var recording = false
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         })
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
     }
 
