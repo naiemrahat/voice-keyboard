@@ -234,8 +234,8 @@ class VoiceService : AccessibilityService() {
     private fun onBubbleTap() {
         when (state) {
             LISTENING -> {
-                val rec = RecordActivity.current
-                if (rec != null) rec.stop(true) else setState(IDLE, null)
+                val mic = MicService.current
+                if (mic != null) mic.stop(true) else setState(IDLE, null)
             }
             WORKING -> setState(WORKING, "লিখছি… একটু অপেক্ষা করো")
             else -> {

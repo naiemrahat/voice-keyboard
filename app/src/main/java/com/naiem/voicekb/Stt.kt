@@ -9,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import kotlin.math.abs
 
 // কথা → লেখা। দুইটা সার্ভিস: Google Gemini (AI Studio-র ফ্রি key) আর Groq Whisper (ফ্রি key)।
 // সব ত্রুটি বাংলায় IllegalStateException হিসেবে আসে।
@@ -86,13 +87,29 @@ object Stt {
         }
         val sorted = energy.sorted()
         val noise = sorted[n / 10]
-        val thr = maxOf(noise * 3, 350.0)
+        val peak = sorted[n - 1]
+        // নিচু গলার কথাও যেন বাদ না পড়ে: সর্বোচ্চ আওয়াজের ১০%-এর বেশি হলেই কথা ধরি
+        val thr = minOf(maxOf(noise * 3, 150.0), peak * 0.10)
         var first = energy.indexOfFirst { it > thr }
         var last = energy.indexOfLast { it > thr }
         if (first < 0) return ByteArray(0)
         first = maxOf(0, first - 15)               // ৩০০ মি.সে. আগে থেকে রাখি
-        last = minOf(n - 1, last + 20)              // ৪০০ মি.সে. পরে পর্যন্ত
+        last = minOf(n - 1, last + 40)              // ৮০০ মি.সে. পরে পর্যন্ত
         return pcm.copyOfRange(first * frame, (last + 1) * frame)
+    }
+
+    // রেকর্ডিংয়ের সংক্ষিপ্ত বিবরণ (সমস্যা খুঁজতে)
+    fun describe(pcm: ByteArray): String {
+        val sec = pcm.size / 2.0 / SAMPLE_RATE
+        var peak = 0
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val s = abs(((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 255)).toShort().toInt())
+            if (s > peak) peak = s
+            i += 2
+        }
+        val kept = trimSilence(pcm).size / 2.0 / SAMPLE_RATE
+        return String.format("রেকর্ড %.1f সে, কথা %.1f সে, আওয়াজ %d", sec, kept, peak)
     }
 
     // PCM → AAC (ADTS), WAV-এর প্রায় ৮ ভাগের ১ ভাগ আকার

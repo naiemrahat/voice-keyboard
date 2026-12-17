@@ -213,6 +213,8 @@ class SetupActivity : Activity() {
         crashState.text = if (crash.isEmpty()) "✅ কোনো ক্র্যাশ হয়নি" else "⚠️ অ্যাপ ক্র্যাশ করেছিল — এই লেখার স্ক্রিনশট পাঠাও:\n$crash"
         val last = Prefs.getString(this, "last", "")
         if (last.isNotEmpty()) keyState.text = keyState.text.toString() + "\nশেষ ভয়েস: " + last
+        val la = Prefs.getString(this, "last_audio", "")
+        if (la.isNotEmpty()) keyState.text = keyState.text.toString() + "\n($la)"
     }
 
     private fun a11yOn(): Boolean {
