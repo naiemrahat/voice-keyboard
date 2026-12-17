@@ -96,7 +96,7 @@ class MicService : Service() {
         thread {
             val pcm = ByteArrayOutputStream()
             val buf = ByteArray(minBuf)
-            val max = Stt.SAMPLE_RATE * 2 * 180   // সর্বোচ্চ ৩ মিনিট
+            val max = Stt.SAMPLE_RATE * 2 * 600   // সর্বোচ্চ ১০ মিনিট (তারপর নিজেই লিখে দেয়)
             try {
                 rec.startRecording()
                 var quietSince = System.currentTimeMillis()
