@@ -178,6 +178,30 @@ class VoiceService : AccessibilityService() {
     }
 
     private val hideLabel = Runnable { label?.visibility = View.GONE }
+    private var listenMsg = ""
+
+    // রেকর্ডিং চলার সময়: কথা শুনলে বাটন আওয়াজের সাথে বড়-ছোট হয় (লাল),
+    // চুপ থাকলে ধূসর হয়ে স্থির থাকে, মাইক একদম বন্ধ হলে সতর্ক করে।
+    fun setLevel(rms: Double, quietMs: Long, micDead: Boolean) {
+        main.post {
+            if (state != LISTENING) return@post
+            val v = bubble ?: return@post
+            val hearing = rms > 250
+            val scale = if (hearing) (1f + (Math.min(rms, 5000.0) / 5000.0).toFloat() * 0.45f) else 1f
+            v.animate().scaleX(scale).scaleY(scale).setDuration(90).start()
+            v.background = circle(if (hearing) "#E53935" else "#8E6E6E")
+            val msg = when {
+                micDead -> "⚠️ মাইক থেকে কোনো শব্দ আসছে না — আবার চাপো"
+                hearing -> "🔴 শুনছি…"
+                quietMs > 2500 -> "🔇 চুপ আছেন… বলা শেষ হলে আবার চাপো"
+                else -> "🔴 শুনছি…"
+            }
+            if (msg != listenMsg) {
+                listenMsg = msg
+                label?.let { t -> t.text = msg; t.visibility = View.VISIBLE; placeLabel() }
+            }
+        }
+    }
 
     // বাটনের রং/আইকন/লেখা অবস্থা অনুযায়ী
     fun setState(s: Int, msg: String?) {
@@ -189,11 +213,7 @@ class VoiceService : AccessibilityService() {
                 LISTENING -> {
                     v.background = circle("#E53935")
                     v.setImageResource(R.drawable.ic_stop)
-                    anim = ObjectAnimator.ofFloat(v, "scaleX", 1f, 1.15f).apply {
-                        duration = 550; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-                        addUpdateListener { v.scaleY = v.scaleX }
-                        start()
-                    }
+                    listenMsg = ""
                 }
                 WORKING -> {
                     v.background = circle("#FF9800")

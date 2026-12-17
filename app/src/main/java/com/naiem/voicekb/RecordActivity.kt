@@ -99,9 +99,28 @@ class MicService : Service() {
             val max = Stt.SAMPLE_RATE * 2 * 180   // সর্বোচ্চ ৩ মিনিট
             try {
                 rec.startRecording()
+                var quietSince = System.currentTimeMillis()
+                var lastUi = 0L
                 while (recording && pcm.size() < max) {
                     val n = rec.read(buf, 0, buf.size)
-                    if (n > 0) pcm.write(buf, 0, n)
+                    if (n <= 0) continue
+                    pcm.write(buf, 0, n)
+                    // আওয়াজের মাত্রা মেপে বাটনে দেখাই
+                    var sum = 0.0
+                    var allZero = true
+                    var i = 0
+                    while (i + 1 < n) {
+                        val v = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 255)).toShort().toInt()
+                        if (v != 0) allZero = false
+                        sum += (v * v).toDouble(); i += 2
+                    }
+                    val rms = Math.sqrt(sum / (n / 2))
+                    val now = System.currentTimeMillis()
+                    if (rms > 250) quietSince = now
+                    if (now - lastUi > 80) {
+                        lastUi = now
+                        VoiceService.instance?.setLevel(rms, now - quietSince, allZero)
+                    }
                 }
             } catch (_: Exception) {
             } finally {
