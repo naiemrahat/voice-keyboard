@@ -3,6 +3,10 @@ package com.naiem.voicekb
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
@@ -19,6 +23,78 @@ object OfflineStt {
     private val FILES = listOf("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 
     @Volatile private var rec: OnlineRecognizer? = null
+
+    // ---------- অফলাইন ইংরেজি (Whisper base, MIT) ----------
+    private const val EN_BASE = "https://github.com/naiemrahat/voice-keyboard/releases/download/model-en/"
+    private val EN_FILES = listOf("base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt")
+    @Volatile private var enRec: OfflineRecognizer? = null
+    private fun enDir(ctx: Context) = File(ctx.filesDir, "offline-en").apply { mkdirs() }
+    private fun ef(ctx: Context, name: String) = File(enDir(ctx), name)
+
+    fun enReady(ctx: Context) = ef(ctx, "base-decoder.int8.onnx").length() > 50_000_000 &&
+        EN_FILES.all { ef(ctx, it).length() > 0 }
+
+    fun enSizeMb(ctx: Context) = EN_FILES.sumOf { ef(ctx, it).length() } / 1_000_000
+
+    @Synchronized
+    fun loadEn(ctx: Context): OfflineRecognizer {
+        enRec?.let { return it }
+        if (!enReady(ctx)) throw IllegalStateException("অফলাইন ইংরেজি মডেল নামানো নেই — Voice Type অ্যাপ খুলে নামাও")
+        val cfg = OfflineRecognizerConfig(
+            modelConfig = OfflineModelConfig(
+                whisper = OfflineWhisperModelConfig(
+                    encoder = ef(ctx, "base-encoder.int8.onnx").absolutePath,
+                    decoder = ef(ctx, "base-decoder.int8.onnx").absolutePath,
+                    language = "en",
+                ),
+                tokens = ef(ctx, "base-tokens.txt").absolutePath,
+                numThreads = 4,
+            )
+        )
+        val r = OfflineRecognizer(config = cfg)
+        enRec = r
+        return r
+    }
+
+    fun transcribeEn(ctx: Context, pcm: ByteArray): String {
+        val r = loadEn(ctx)
+        val all = floats(pcm)
+        val chunk = Stt.SAMPLE_RATE * 28   // Whisper একবারে ৩০ সেকেন্ড পর্যন্ত নেয়
+        val sb = StringBuilder()
+        var i = 0
+        while (i < all.size) {
+            val part = all.copyOfRange(i, minOf(all.size, i + chunk))
+            val stream = r.createStream()
+            try {
+                stream.acceptWaveform(part, Stt.SAMPLE_RATE)
+                r.decode(stream)
+                if (sb.isNotEmpty()) sb.append(' ')
+                sb.append(r.getResult(stream).text.trim())
+            } finally {
+                stream.release()
+            }
+            i += chunk
+        }
+        return sb.toString().trim()
+    }
+
+    @Synchronized
+    fun deleteEn(ctx: Context) {
+        enRec?.release(); enRec = null
+        File(ctx.filesDir, "offline-en").deleteRecursively()
+    }
+
+    fun downloadEn(ctx: Context, progress: (Int) -> Unit) = fetch(EN_BASE, EN_FILES, enDir(ctx), progress)
+
+    private fun floats(pcm: ByteArray): FloatArray {
+        val n = pcm.size / 2
+        val samples = FloatArray(n)
+        for (i in 0 until n) {
+            val s = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 255)).toShort()
+            samples[i] = s / 32768f
+        }
+        return samples
+    }
 
     private fun dir(ctx: Context): File {
         File(ctx.filesDir, "offline").let { if (it.exists()) it.deleteRecursively() }   // পুরনো বড় মডেল মুছে জায়গা খালি
@@ -80,13 +156,15 @@ object OfflineStt {
     }
 
     // মডেল নামানো (প্রায় ৩৫০ MB) — progress: 0..100
-    fun download(ctx: Context, progress: (Int) -> Unit) {
-        val total = LongArray(FILES.size)
-        val done = LongArray(FILES.size)
-        for ((i, name) in FILES.withIndex()) {
-            val target = File(dir(ctx), name)
-            val part = File(dir(ctx), "$name.part")
-            val conn = URL(BASE + name).openConnection() as HttpURLConnection
+    fun download(ctx: Context, progress: (Int) -> Unit) = fetch(BASE, FILES, dir(ctx), progress)
+
+    private fun fetch(base: String, files: List<String>, folder: File, progress: (Int) -> Unit) {
+        val total = LongArray(files.size)
+        val done = LongArray(files.size)
+        for ((i, name) in files.withIndex()) {
+            val target = File(folder, name)
+            val part = File(folder, "$name.part")
+            val conn = URL(base + name).openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = true
             conn.connectTimeout = 20000
             conn.readTimeout = 60000

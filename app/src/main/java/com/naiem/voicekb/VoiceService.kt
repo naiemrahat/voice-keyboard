@@ -99,21 +99,34 @@ class VoiceService : AccessibilityService() {
         p.y = Prefs.getInt(this, "by", dm.heightPixels / 3)
 
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+        var longFired = false
+        val longPress = Runnable {
+            if (!moved && state == IDLE || !moved && state == ERROR) {
+                longFired = true
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                toggleOfflineLang()
+            }
+        }
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY; startX = p.x; startY = p.y; moved = false
+                    longFired = false
+                    main.postDelayed(longPress, 600)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (abs(dx) > dp(10) || abs(dy) > dp(10)) moved = true
+                    if (abs(dx) > dp(10) || abs(dy) > dp(10)) { moved = true; main.removeCallbacks(longPress) }
                     if (moved) {
                         p.x = startX + dx.toInt(); p.y = startY + dy.toInt()
                         wm?.updateViewLayout(v, p); placeLabel()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) {
+                    main.removeCallbacks(longPress)
+                    if (longFired) {
+                        // চেপে ধরা হয়েছিল — ট্যাপ হিসেবে ধরব না
+                    } else if (moved) {
                         val w = resources.displayMetrics.widthPixels
                         p.x = if (p.x + size / 2 < w / 2) dp(4) else w - size - dp(4)
                         wm?.updateViewLayout(v, p); placeLabel()
@@ -206,6 +219,16 @@ class VoiceService : AccessibilityService() {
                 if (s == IDLE) main.postDelayed(hideLabel, 2500)
             }
         }
+    }
+
+    // চেপে ধরলে অফলাইন ভাষা বদলায় (বাংলা ↔ English)
+    private fun toggleOfflineLang() {
+        val now = if (Prefs.getString(this, "offlang", "bn") == "en") "bn" else "en"
+        Prefs.putString(this, "offlang", now)
+        val name = if (now == "en") "English" else "বাংলা"
+        val warn = if (now == "en" && !OfflineStt.enReady(this)) " (ইংরেজি মডেল এখনো নামানো নেই)" else ""
+        setState(IDLE, "অফলাইন ভাষা: $name$warn")
+        if (now == "en" && OfflineStt.enReady(this)) thread { try { OfflineStt.loadEn(applicationContext) } catch (_: Exception) {} }
     }
 
     private fun onBubbleTap() {

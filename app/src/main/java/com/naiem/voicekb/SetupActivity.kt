@@ -37,6 +37,10 @@ class SetupActivity : Activity() {
     private lateinit var mOn: Button
     private lateinit var mOff: Button
     @Volatile private var downloading = false
+    private lateinit var enState: TextView
+    private lateinit var enBtn: Button
+    private lateinit var lBn: Button
+    private lateinit var lEn: Button
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -108,6 +112,34 @@ class SetupActivity : Activity() {
         c7.addView(note("স্বয়ংক্রিয়: ইন্টারনেট থাকলে অনলাইন (বেশি নির্ভুল), না থাকলে নিজে থেকেই অফলাইন।"))
         c7.addView(btn("অফলাইন মডেল মুছে ফেলো") { OfflineStt.delete(this); refresh() })
 
+        // অফলাইন ইংরেজি
+        val c8 = card(root, "অফলাইনে ইংরেজি")
+        c8.addView(note("অফলাইনে ইংরেজিতে লিখতে চাইলে এই মডেলটাও নামাও (প্রায় ১৬০ MB)। তারপর ভাসমান 🎤 বাটন চেপে ধরে রাখলে অফলাইন ভাষা বাংলা ↔ English বদলাবে।"))
+        enState = state(c8)
+        enBtn = btn("অফলাইন ইংরেজি মডেল নামাও") { downloadEn() }
+        c8.addView(enBtn)
+        val lrow = LinearLayout(this)
+        lrow.orientation = LinearLayout.HORIZONTAL
+        lBn = btn("অফলাইন: বাংলা") { Prefs.putString(this, "offlang", "bn"); refresh() }
+        lEn = btn("অফলাইন: English") { Prefs.putString(this, "offlang", "en"); refresh() }
+        lrow.addView(lBn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        lrow.addView(lEn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c8.addView(lrow)
+        c8.addView(btn("অফলাইন ইংরেজি মডেল মুছে ফেলো") { OfflineStt.deleteEn(this); refresh() })
+
+        // নিজের শব্দ
+        val c9 = card(root, "নিজের শব্দ (অফলাইন বাংলায়)")
+        c9.addView(note("অফলাইন বাংলা মোডে যে ইংরেজি শব্দ বাংলা অক্ষরে আসে, সেটা এখানে লিখে দাও — প্রতি লাইনে একটা, এভাবে:\nহোয়াটসঅ্যাপ=WhatsApp\nবিম=beam\n(মেসেজ, ফোন, ভিডিও, অনলাইন… এরকম প্রায় ১৫০টা শব্দ আগে থেকেই আছে)"))
+        val words = EditText(this)
+        words.setTextColor(Color.BLACK)
+        words.minLines = 4
+        words.setText(EnglishWords.userText(this))
+        c9.addView(words)
+        c9.addView(btn("শব্দগুলো সেভ করো") {
+            Prefs.putString(this, "my_words", words.text.toString().trim())
+            android.widget.Toast.makeText(this, "✅ সেভ হয়েছে", android.widget.Toast.LENGTH_SHORT).show()
+        })
+
         // ধাপ ৪
         val c4 = card(root, "ধাপ ৪: যাতে কখনো বন্ধ না হয়")
         battState = state(c4)
@@ -166,6 +198,13 @@ class SetupActivity : Activity() {
             offState.text = if (OfflineStt.ready(this)) "✅ মডেল নামানো আছে (${OfflineStt.sizeMb(this)} MB)" else "⚠️ মডেল নামানো নেই"
             offBtn.visibility = if (OfflineStt.ready(this)) android.view.View.GONE else android.view.View.VISIBLE
         }
+        if (!downloading) {
+            enState.text = if (OfflineStt.enReady(this)) "✅ ইংরেজি মডেল নামানো আছে (${OfflineStt.enSizeMb(this)} MB)" else "⚠️ ইংরেজি মডেল নামানো নেই"
+            enBtn.visibility = if (OfflineStt.enReady(this)) android.view.View.GONE else android.view.View.VISIBLE
+        }
+        val ol = Prefs.getString(this, "offlang", "bn")
+        lBn.alpha = if (ol == "bn") 1f else 0.45f
+        lEn.alpha = if (ol == "en") 1f else 0.45f
         val net = Prefs.getString(this, "net", "auto")
         mAuto.alpha = if (net == "auto") 1f else 0.45f
         mOn.alpha = if (net == "online") 1f else 0.45f
@@ -206,6 +245,28 @@ class SetupActivity : Activity() {
                 offBtn.isEnabled = true
                 refresh()
                 offState.text = msg
+            }
+        }
+    }
+
+    private fun downloadEn() {
+        if (downloading) return
+        downloading = true
+        enBtn.isEnabled = false
+        enState.text = "⏳ নামানো হচ্ছে… 0%"
+        val app = applicationContext
+        thread {
+            val msg = try {
+                OfflineStt.downloadEn(app) { p -> runOnUiThread { enState.text = "⏳ নামানো হচ্ছে… $p% (স্ক্রিন খোলা রাখো)" } }
+                "✅ নামানো শেষ। বাটন চেপে ধরে English বেছে নাও।"
+            } catch (e: Exception) {
+                "❌ " + (e.message ?: "নামানো যায়নি") + " — আবার চাপো"
+            }
+            runOnUiThread {
+                downloading = false
+                enBtn.isEnabled = true
+                refresh()
+                enState.text = msg
             }
         }
     }

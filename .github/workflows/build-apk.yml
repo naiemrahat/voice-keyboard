@@ -43,6 +43,21 @@ jobs:
             rm -rf m.tar.bz2 $M
           fi
 
+      - name: Publish offline English model files (once)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view model-en --json assets -q '.assets[].name' 2>/dev/null | grep -q base-decoder.int8.onnx; then
+            echo "model already published"
+          else
+            M=sherpa-onnx-whisper-base
+            curl -sSfL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$M.tar.bz2
+            tar xjf m.tar.bz2
+            gh release view model-en >/dev/null 2>&1 || gh release create model-en --title "offline English model" --notes "OpenAI Whisper base int8 (MIT) for offline English voice typing" --latest=false
+            gh release upload model-en $M/base-encoder.int8.onnx $M/base-decoder.int8.onnx $M/base-tokens.txt --clobber
+            rm -rf m.tar.bz2 $M
+          fi
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon
 

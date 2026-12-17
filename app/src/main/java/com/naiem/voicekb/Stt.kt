@@ -40,12 +40,13 @@ object Stt {
         val voice = trimSilence(pcm)
         if (voice.size < SAMPLE_RATE / 2) return ""   // ¼ সেকেন্ডের কম কথা
         val mode = Prefs.getString(ctx, "net", "auto")
-        val offlineOk = OfflineStt.ready(ctx)
+        val offlineOk = if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.enReady(ctx) else OfflineStt.ready(ctx)
         val hasKey = (if (Prefs.provider(ctx) == "groq") Prefs.groqKey(ctx) else Prefs.geminiKey(ctx)).isNotEmpty()
 
         fun offline(): String {
             lastOffline = true
-            return OfflineStt.transcribe(ctx, voice)
+            return if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.transcribeEn(ctx, voice)
+            else EnglishWords.apply(ctx, OfflineStt.transcribe(ctx, voice))
         }
 
         if (mode == "offline") return offline()
