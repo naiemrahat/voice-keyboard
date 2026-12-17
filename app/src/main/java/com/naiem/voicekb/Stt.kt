@@ -60,10 +60,18 @@ object Stt {
 
         lastOffline = false
         return try {
-            online(ctx, voice)
+            try {
+                online(ctx, voice)
+            } catch (e: IllegalStateException) {
+                // Gemini ব্যস্ত/কাজ না করলে Groq key থাকলে Groq দিয়ে চেষ্টা
+                val busy = e.message?.contains("সার্ভার") == true
+                if (busy && Prefs.provider(ctx) != "groq" && Prefs.groqKey(ctx).isNotEmpty())
+                    groq(Prefs.groqKey(ctx), wav(voice)).trim()
+                else throw e
+            }
         } catch (e: Exception) {
             val netProblem = e !is IllegalStateException ||
-                e.message?.let { it.contains("ইন্টারনেট") || it.contains("সময় শেষ") || it.contains("সীমা শেষ") } == true
+                e.message?.let { it.contains("ইন্টারনেট") || it.contains("সময় শেষ") || it.contains("সীমা শেষ") || it.contains("সার্ভার") } == true
             if (mode == "auto" && offlineOk && netProblem) offline() else throw e
         }
     }
@@ -241,11 +249,21 @@ object Stt {
         val models = if (fast) listOf("gemini-2.5-flash-lite" to true, "gemini-flash-lite-latest" to false) + normal else normal
         var last = "মডেল পাওয়া যায়নি"
         for ((model, noThinking) in models) {
-            val (code, text) = post(
-                "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
-                mapOf("Content-Type" to "application/json", "x-goog-api-key" to key),
-                geminiBody(parts, noThinking).toByteArray(Charsets.UTF_8)
-            )
+            val body = geminiBody(parts, noThinking).toByteArray(Charsets.UTF_8)
+            var attempt = 0
+            var code: Int
+            var text: String
+            while (true) {
+                val r = post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+                    mapOf("Content-Type" to "application/json", "x-goog-api-key" to key),
+                    body
+                )
+                code = r.first; text = r.second
+                // সার্ভার ব্যস্ত হলে একটু থেমে একবার আবার চেষ্টা
+                if (code in listOf(500, 502, 503, 504) && attempt == 0) { attempt++; Thread.sleep(700); continue }
+                break
+            }
             if (code in 200..299) {
                 val cands = JSONObject(text).optJSONArray("candidates") ?: return ""
                 val ps = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
@@ -261,6 +279,7 @@ object Stt {
                 code == 401 || code == 403 -> throw IllegalStateException("Gemini key কাজ করছে না ($code)। AI Studio থেকে নতুন key নাও")
                 code == 429 -> throw IllegalStateException("Gemini-র ফ্রি সীমা শেষ, একটু পরে চেষ্টা করো বা Groq বেছে নাও")
                 code == 404 || code == 400 -> last = "Gemini সার্ভার $code"
+                code in 500..599 -> last = "Gemini সার্ভার ব্যস্ত ($code)"
                 else -> throw IllegalStateException("Gemini সার্ভার $code")
             }
         }
