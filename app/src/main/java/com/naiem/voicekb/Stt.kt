@@ -18,11 +18,15 @@ object Stt {
     const val SAMPLE_RATE = 16000
 
     private const val PROMPT =
-        "Transcribe this audio exactly as spoken, word for word. Do not translate, summarize, correct, or add anything. " +
-            "Bangla (Bengali) speech must be written in Bengali script (বাংলা অক্ষর), never in English letters. " +
-            "English speech must be written in English letters. If one sentence mixes both languages, write each word in the language it was spoken in. " +
-            "Use natural punctuation; end Bangla sentences with । and questions with ?. " +
-            "Output ONLY the transcript text with no quotes, labels or explanations. If there is no clear speech, output nothing."
+        "You are a strict verbatim speech-to-text transcriber, not an editor. Write down exactly the words the main speaker said, in the same order. " +
+            "NEVER correct grammar, NEVER change verb forms, NEVER replace regional, dialect or informal Bangla words with standard ones " +
+            "(for example if the speaker says \"খায় না\" write \"খায় না\", not \"খাস না\"; keep words like খাইছি, করতেছি, যাইতেছি, কইলাম exactly as spoken). " +
+            "Do not translate, summarize, complete or add anything. " +
+            "Bangla speech must be written in Bengali script (বাংলা অক্ষর), never in English letters. English speech must be written in English letters. " +
+            "If one sentence mixes both languages, write each word in the language it was spoken in. " +
+            "Only transcribe the main speaker who is closest and loudest to the microphone; ignore background voices, TV, other people talking far away, and noise. " +
+            "Add only light punctuation; end Bangla sentences with । and questions with ?. " +
+            "Output ONLY the transcript text with no quotes, labels or explanations. If there is no clear speech from the main speaker, output nothing."
 
     fun wav(pcm: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()

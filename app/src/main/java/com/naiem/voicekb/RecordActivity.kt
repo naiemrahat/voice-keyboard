@@ -94,6 +94,11 @@ class MicService : Service() {
             if (android.media.audiofx.AutomaticGainControl.isAvailable())
                 android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.enabled = true
         } catch (_: Exception) {}
+        // পাখা/গাড়ি/টিভির মতো পেছনের আওয়াজ কমানো (থাকলে)
+        try {
+            if (android.media.audiofx.NoiseSuppressor.isAvailable())
+                android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.enabled = true
+        } catch (_: Exception) {}
         recording = true
         VoiceService.instance?.setState(VoiceService.LISTENING, "শুনছি… শেষ হলে আবার চাপো")
         val app = applicationContext
