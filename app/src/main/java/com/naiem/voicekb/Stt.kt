@@ -1,0 +1,162 @@
+package com.naiem.voicekb
+
+import android.content.Context
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
+
+// কথা → লেখা। দুইটা সার্ভিস: Google Gemini (AI Studio-র ফ্রি key) আর Groq Whisper (ফ্রি key)।
+// সব ত্রুটি বাংলায় IllegalStateException হিসেবে আসে।
+object Stt {
+
+    const val SAMPLE_RATE = 16000
+
+    private const val PROMPT =
+        "Transcribe this audio exactly as spoken, word for word. Do not translate, summarize, correct, or add anything. " +
+            "Bangla (Bengali) speech must be written in Bengali script (বাংলা অক্ষর), never in English letters. " +
+            "English speech must be written in English letters. If one sentence mixes both languages, write each word in the language it was spoken in. " +
+            "Use natural punctuation; end Bangla sentences with । and questions with ?. " +
+            "Output ONLY the transcript text with no quotes, labels or explanations. If there is no clear speech, output nothing."
+
+    fun wav(pcm: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun i32(v: Int) { out.write(v and 255); out.write((v shr 8) and 255); out.write((v shr 16) and 255); out.write((v shr 24) and 255) }
+        fun i16(v: Int) { out.write(v and 255); out.write((v shr 8) and 255) }
+        out.write("RIFF".toByteArray()); i32(36 + pcm.size); out.write("WAVE".toByteArray())
+        out.write("fmt ".toByteArray()); i32(16); i16(1); i16(1); i32(SAMPLE_RATE); i32(SAMPLE_RATE * 2); i16(2); i16(16)
+        out.write("data".toByteArray()); i32(pcm.size); out.write(pcm)
+        return out.toByteArray()
+    }
+
+    fun transcribe(ctx: Context, pcm: ByteArray): String {
+        if (pcm.size < SAMPLE_RATE) return ""   // আধা সেকেন্ডের কম
+        val audio = wav(pcm)
+        return when (Prefs.provider(ctx)) {
+            "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, audio)
+            else -> gemini(Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, audio)
+        }.trim().removeSurrounding("\"").trim()
+    }
+
+    // ---------- Gemini ----------
+    private fun geminiBody(parts: JSONArray, noThinking: Boolean): String {
+        val gen = JSONObject().put("temperature", 0)
+        if (noThinking) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        return JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("generationConfig", gen)
+            .toString()
+    }
+
+    private fun gemini(key: String, audio: ByteArray): String {
+        val parts = JSONArray()
+            .put(JSONObject().put("text", PROMPT))
+            .put(JSONObject().put("inline_data", JSONObject()
+                .put("mime_type", "audio/wav")
+                .put("data", Base64.encodeToString(audio, Base64.NO_WRAP))))
+        return geminiCall(key, parts)
+    }
+
+    private fun geminiCall(key: String, parts: JSONArray): String {
+        // দ্রুত মডেল আগে; না থাকলে পরেরটা
+        val models = listOf("gemini-2.5-flash" to true, "gemini-flash-latest" to false, "gemini-2.0-flash" to false)
+        var last = "মডেল পাওয়া যায়নি"
+        for ((model, noThinking) in models) {
+            val (code, text) = post(
+                "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+                mapOf("Content-Type" to "application/json", "x-goog-api-key" to key),
+                geminiBody(parts, noThinking).toByteArray(Charsets.UTF_8)
+            )
+            if (code in 200..299) {
+                val cands = JSONObject(text).optJSONArray("candidates") ?: return ""
+                val ps = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
+                val sb = StringBuilder()
+                for (i in 0 until ps.length()) {
+                    val p = ps.getJSONObject(i)
+                    if (!p.optBoolean("thought")) sb.append(p.optString("text"))
+                }
+                return sb.toString()
+            }
+            when {
+                code == 400 && text.contains("API key", true) -> throw IllegalStateException("Gemini key ঠিক না। AI Studio থেকে নতুন key নাও")
+                code == 401 || code == 403 -> throw IllegalStateException("Gemini key কাজ করছে না ($code)। AI Studio থেকে নতুন key নাও")
+                code == 429 -> throw IllegalStateException("Gemini-র ফ্রি সীমা শেষ, একটু পরে চেষ্টা করো বা Groq বেছে নাও")
+                code == 404 || code == 400 -> last = "Gemini সার্ভার $code"
+                else -> throw IllegalStateException("Gemini সার্ভার $code")
+            }
+        }
+        throw IllegalStateException(last)
+    }
+
+    // ---------- Groq Whisper ----------
+    private fun groq(key: String, audio: ByteArray): String {
+        val boundary = "----vt" + System.currentTimeMillis()
+        val body = ByteArrayOutputStream()
+        fun field(name: String, value: String) {
+            body.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
+        }
+        field("model", "whisper-large-v3")
+        field("response_format", "json")
+        field("temperature", "0")
+        body.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+        body.write(audio)
+        body.write("\r\n--$boundary--\r\n".toByteArray())
+
+        val (code, text) = post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            mapOf("Authorization" to "Bearer $key", "Content-Type" to "multipart/form-data; boundary=$boundary"),
+            body.toByteArray()
+        )
+        if (code in 200..299) return JSONObject(text).optString("text")
+        when (code) {
+            401, 403 -> throw IllegalStateException("Groq key কাজ করছে না ($code)। নতুন key নাও")
+            429 -> throw IllegalStateException("Groq-এর ফ্রি সীমা শেষ, একটু পরে চেষ্টা করো বা Gemini বেছে নাও")
+            else -> throw IllegalStateException("Groq সার্ভার $code")
+        }
+    }
+
+    // ---------- key পরীক্ষা ----------
+    fun test(ctx: Context): String {
+        return if (Prefs.provider(ctx) == "groq") {
+            val key = Prefs.groqKey(ctx).ifEmpty { return "❌ Groq key নেই" }
+            val (code, _) = request("GET", "https://api.groq.com/openai/v1/models", mapOf("Authorization" to "Bearer $key"), null)
+            if (code in 200..299) "✅ Groq key কাজ করছে" else "❌ Groq উত্তর দিল $code — key ঠিক না"
+        } else {
+            val key = Prefs.geminiKey(ctx).ifEmpty { return "❌ Gemini key নেই" }
+            geminiCall(key, JSONArray().put(JSONObject().put("text", "Reply with just: OK")))
+            "✅ Gemini key কাজ করছে"
+        }
+    }
+
+    // ---------- HTTP ----------
+    private fun post(url: String, headers: Map<String, String>, body: ByteArray) = request("POST", url, headers, body)
+
+    private fun request(method: String, url: String, headers: Map<String, String>, body: ByteArray?): Pair<Int, String> {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            for ((k, v) in headers) conn.setRequestProperty(k, v)
+            conn.connectTimeout = 10000
+            conn.readTimeout = 40000
+            if (body != null) {
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.outputStream.use { it.write(body) }
+            }
+            val code = conn.responseCode
+            val text = ((if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }) ?: ""
+            return code to text
+        } catch (e: UnknownHostException) {
+            throw IllegalStateException("ইন্টারনেট নেই")
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException("সময় শেষ — ইন্টারনেট ধীর, আবার চেষ্টা করো")
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

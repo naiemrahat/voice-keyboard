@@ -2,126 +2,203 @@ package com.naiem.voicekb
 
 import android.Manifest
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
-import android.view.Gravity
-import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.concurrent.thread
 
-// ইনস্টলের পর একবার এই স্ক্রিনে ধাপগুলো শেষ করতে হবে।
-// API key শুধু ফোনের ভেতরে (অ্যাপের নিজস্ব জায়গায়) সেভ থাকে।
+// একবারের সেটআপ। key শুধু ফোনের ভেতরে সেভ থাকে।
 class SetupActivity : Activity() {
 
-    private lateinit var status: TextView
+    private lateinit var micState: TextView
+    private lateinit var a11yState: TextView
+    private lateinit var battState: TextView
+    private lateinit var keyState: TextView
+    private lateinit var provGemini: Button
+    private lateinit var provGroq: Button
+    private lateinit var keyBox: EditText
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Color.WHITE)
-        root.setPadding(48, 96, 48, 96)
+        root.setBackgroundColor(Color.parseColor("#F4F6FA"))
+        root.setPadding(dp(18), dp(40), dp(18), dp(40))
 
-        fun label(t: String, size: Float = 16f) = TextView(this).apply {
-            text = t
-            textSize = size
-            setTextColor(Color.BLACK)
-            setPadding(0, 28, 0, 8)
-        }
+        val title = TextView(this)
+        title.text = "🎤 Voice Type"
+        title.textSize = 26f
+        title.setTextColor(Color.parseColor("#1A1A1A"))
+        root.addView(title)
+        root.addView(note("যেকোনো অ্যাপে লেখার ঘরে ট্যাপ করে ভাসমান 🎤 বাটন চাপুন, কথা বলুন — লেখা নিজে বসে যাবে। নিচের ধাপগুলো একবারই করতে হবে।"))
 
-        root.addView(label("Voice Keyboard সেটআপ", 22f))
+        // ধাপ ১
+        val c1 = card(root, "ধাপ ১: মাইক পারমিশন")
+        micState = state(c1)
+        c1.addView(btn("মাইক পারমিশন দাও") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) })
 
-        root.addView(label("ধাপ ১: মাইক পারমিশন"))
-        root.addView(Button(this).apply {
-            text = "মাইক পারমিশন দাও"
-            setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
+        // ধাপ ২
+        val c2 = card(root, "ধাপ ২: ভাসমান বাটন চালু করো")
+        a11yState = state(c2)
+        c2.addView(note("ক) প্রথমে \"Restricted settings অনুমতি\" চাপো → উপরের ডান কোণের ⋮ মেনু → \"Allow restricted settings\"। (অপশন না থাকলে এটা বাদ দাও)"))
+        c2.addView(btn("Restricted settings অনুমতি") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
+        c2.addView(note("খ) এরপর Accessibility খুলে \"Voice Type\" খুঁজে চালু করো।"))
+        c2.addView(btn("Accessibility খুলো") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
 
-        root.addView(label("ধাপ ২: ভয়েসের জন্য ফ্রি Gemini API key"))
-        root.addView(TextView(this).apply {
-            text = "নিচের বাটনে AI Studio খুলবে। সেখানে \"Create API key\" চাপো। যে key দেখাবে সেটা পুরোটা কপি করে নিচের ঘরে পেস্ট করো। কার্ড লাগবে না।"
-            textSize = 14f
-            setTextColor(Color.DKGRAY)
+        // ধাপ ৩
+        val c3 = card(root, "ধাপ ৩: কোন সার্ভিস দিয়ে লেখা হবে")
+        c3.addView(note("দুটোই ফ্রি। Gemini বাংলা খুব ভালো বোঝে। Groq Whisper (Whisper Flow-এর মডেল) খুব দ্রুত। দুটো দিয়ে পরীক্ষা করে যেটা ভালো লাগে রাখো।"))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        provGemini = btn("Gemini") { setProvider("gemini") }
+        provGroq = btn("Groq Whisper") { setProvider("groq") }
+        row.addView(provGemini, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(provGroq, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c3.addView(row)
+        c3.addView(btn("key নেওয়ার সাইট খুলো") {
+            val url = if (Prefs.provider(this) == "groq") "https://console.groq.com/keys" else "https://aistudio.google.com/apikey"
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         })
-        root.addView(Button(this).apply {
-            text = "AI Studio খুলো"
-            setOnClickListener {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
-            }
-        })
-        val keyBox = EditText(this).apply {
-            hint = "API key এখানে পেস্ট করো"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setTextColor(Color.BLACK)
-        }
-        root.addView(keyBox)
-        status = label("", 14f)
-        root.addView(Button(this).apply {
-            text = "Key সেভ করো"
-            setOnClickListener {
-                val k = keyBox.text.toString().trim()
-                when {
-                    k.isEmpty() -> status.text = "❌ Key খালি"
-                    else -> {
-                        Prefs.setKey(this@SetupActivity, k)
-                        keyBox.setText("")
-                        status.text = "✅ Key সেভ হয়েছে। ভয়েস চালু।"
-                    }
-                }
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "Key মুছে ফেলো"
-            setOnClickListener {
-                Prefs.setKey(this@SetupActivity, "")
-                status.text = "Key মুছে ফেলা হয়েছে"
-            }
-        })
-        root.addView(status)
+        c3.addView(note("সাইটে \"Create API key\" চাপো, key কপি করে নিচে পেস্ট করো।"))
+        keyBox = EditText(this)
+        keyBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        keyBox.setTextColor(Color.BLACK)
+        c3.addView(keyBox)
+        keyState = state(c3)
+        c3.addView(btn("Key সেভ করে পরীক্ষা করো") { saveAndTest() })
 
-        root.addView(label("ধাপ ৩: কীবোর্ড চালু করো"))
-        root.addView(Button(this).apply {
-            text = "সেটিংসে Voice Keyboard অন করো"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        // ধাপ ৪
+        val c4 = card(root, "ধাপ ৪: যাতে কখনো বন্ধ না হয়")
+        battState = state(c4)
+        c4.addView(btn("ব্যাটারি সীমা তুলে দাও") {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
+        c4.addView(note("iQOO/vivo ফোনে আরও: সেটিংস → Battery → Background power consumption → Voice Type → \"Allow\"। আর Recent apps-এ Voice Type নিচে টেনে 🔒 লক করে রাখো।"))
 
-        root.addView(label("ধাপ ৪: কীবোর্ড বেছে নাও"))
-        root.addView(Button(this).apply {
-            text = "Voice Keyboard সিলেক্ট করো"
-            setOnClickListener {
-                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
-            }
-        })
-
-        root.addView(label("পরীক্ষা করো:"))
-        root.addView(EditText(this).apply {
-            hint = "এখানে ট্যাপ করে কীবোর্ড দেখো"
-            setTextColor(Color.BLACK)
-        })
+        // পরীক্ষা
+        val c5 = card(root, "এখানে পরীক্ষা করো")
+        val test = EditText(this)
+        test.hint = "এখানে ট্যাপ করে 🎤 বাটন চাপো"
+        test.setTextColor(Color.BLACK)
+        test.minLines = 3
+        c5.addView(test)
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
     override fun onResume() {
         super.onResume()
-        status.text = if (Prefs.key(this).isNotEmpty()) "✅ Key সেভ করা আছে" else "⚠️ এখনো কোনো key নেই"
+        refresh()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refresh()
+    }
+
+    private fun refresh() {
+        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        micState.text = if (mic) "✅ দেওয়া আছে" else "⚠️ এখনো দেওয়া হয়নি"
+        a11yState.text = if (a11yOn()) "✅ চালু আছে — স্ক্রিনে 🎤 বাটন দেখা যাচ্ছে" else "⚠️ এখনো চালু হয়নি"
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        battState.text = if (pm.isIgnoringBatteryOptimizations(packageName)) "✅ ব্যাটারি সীমা নেই" else "⚠️ ব্যাটারি সেভার বন্ধ করে দিতে পারে"
+        val p = Prefs.provider(this)
+        provGemini.alpha = if (p == "gemini") 1f else 0.45f
+        provGroq.alpha = if (p == "groq") 1f else 0.45f
+        val name = if (p == "groq") "Groq" else "Gemini"
+        val hasKey = (if (p == "groq") Prefs.groqKey(this) else Prefs.geminiKey(this)).isNotEmpty()
+        keyBox.hint = "$name key এখানে পেস্ট করো"
+        keyState.text = if (hasKey) "✅ $name key সেভ আছে" else "⚠️ $name key নেই"
+    }
+
+    private fun a11yOn(): Boolean {
+        if (VoiceService.instance != null) return true
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val me = ComponentName(this, VoiceService::class.java).flattenToString()
+        return enabled.split(':').any { it.equals(me, true) }
+    }
+
+    private fun setProvider(p: String) {
+        Prefs.putString(this, "provider", p)
+        refresh()
+    }
+
+    private fun saveAndTest() {
+        val k = keyBox.text.toString().trim()
+        if (k.isNotEmpty()) {
+            if (Prefs.provider(this) == "groq") Prefs.putString(this, "groq_key", k) else Prefs.putString(this, "gemini_key", k)
+            keyBox.setText("")
+        }
+        keyState.text = "⏳ পরীক্ষা হচ্ছে…"
+        val app = applicationContext
+        thread {
+            val msg = try { Stt.test(app) } catch (e: Exception) { "❌ " + (e.message ?: "সমস্যা") }
+            runOnUiThread { keyState.text = msg }
+        }
+    }
+
+    // ---------- UI সাহায্যকারী ----------
+    private fun card(parent: LinearLayout, heading: String): LinearLayout {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.setPadding(dp(16), dp(14), dp(16), dp(14))
+        val g = GradientDrawable(); g.setColor(Color.WHITE); g.cornerRadius = dp(16).toFloat()
+        c.background = g
+        val h = TextView(this)
+        h.text = heading
+        h.textSize = 17f
+        h.setTextColor(Color.parseColor("#1A1A1A"))
+        c.addView(h)
+        parent.addView(c, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, dp(14), 0, 0)
+        })
+        return c
+    }
+
+    private fun note(t: String) = TextView(this).apply {
+        text = t
+        textSize = 14f
+        setTextColor(Color.parseColor("#5F6368"))
+        setPadding(0, dp(6), 0, dp(6))
+    }
+
+    private fun state(parent: LinearLayout) = TextView(this).apply {
+        textSize = 14f
+        setTextColor(Color.parseColor("#1A1A1A"))
+        setPadding(0, dp(4), 0, dp(4))
+        parent.addView(this)
+    }
+
+    private fun btn(t: String, onClick: () -> Unit) = Button(this).apply {
+        text = t
+        isAllCaps = false
+        setOnClickListener { onClick() }
     }
 }
 
 object Prefs {
     private fun p(ctx: Context) = ctx.getSharedPreferences("voicekb", Context.MODE_PRIVATE)
 
-    fun key(ctx: Context): String = p(ctx).getString("gemini_key", "") ?: ""
-    fun setKey(ctx: Context, v: String) = p(ctx).edit().putString("gemini_key", v).apply()
+    fun provider(ctx: Context): String = getString(ctx, "provider", "gemini")
+    fun geminiKey(ctx: Context): String = getString(ctx, "gemini_key", "")
+    fun groqKey(ctx: Context): String = getString(ctx, "groq_key", "")
 
     fun getString(ctx: Context, name: String, def: String): String = p(ctx).getString(name, def) ?: def
     fun putString(ctx: Context, name: String, v: String) = p(ctx).edit().putString(name, v).apply()
