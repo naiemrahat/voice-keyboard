@@ -54,8 +54,9 @@ object Stt {
         lastOffline = false
         return try {
             online(ctx, voice)
-        } catch (e: IllegalStateException) {
-            val netProblem = e.message?.let { it.contains("ইন্টারনেট") || it.contains("সময় শেষ") || it.contains("সীমা শেষ") } == true
+        } catch (e: Exception) {
+            val netProblem = e !is IllegalStateException ||
+                e.message?.let { it.contains("ইন্টারনেট") || it.contains("সময় শেষ") || it.contains("সীমা শেষ") } == true
             if (mode == "auto" && offlineOk && netProblem) offline() else throw e
         }
     }

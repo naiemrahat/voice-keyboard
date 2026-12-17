@@ -107,10 +107,12 @@ object OfflineStt {
         progress(100)
     }
 
-    fun online(ctx: Context): Boolean {
+    fun online(ctx: Context): Boolean = try {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (_: Exception) {
+        true   // জানা না গেলে অনলাইন চেষ্টা করি; ব্যর্থ হলে অফলাইনে যাবে
     }
 }
