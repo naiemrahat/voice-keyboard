@@ -31,6 +31,12 @@ class SetupActivity : Activity() {
     private lateinit var provGroq: Button
     private lateinit var keyBox: EditText
     private lateinit var crashState: TextView
+    private lateinit var offState: TextView
+    private lateinit var offBtn: Button
+    private lateinit var mAuto: Button
+    private lateinit var mOn: Button
+    private lateinit var mOff: Button
+    @Volatile private var downloading = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -84,6 +90,23 @@ class SetupActivity : Activity() {
         c3.addView(keyBox)
         keyState = state(c3)
         c3.addView(btn("Key সেভ করে পরীক্ষা করো") { saveAndTest() })
+
+        // অফলাইন
+        val c7 = card(root, "অফলাইন মোড (ইন্টারনেট ছাড়া)")
+        c7.addView(note("একবার মডেল নামিয়ে রাখলে (প্রায় ৩৫০ MB, WiFi-তে নামানো ভালো) ইন্টারনেট না থাকলেও কাজ করবে। অফলাইনে বাংলা-ইংরেজি দুটোই লেখে, তবে দাঁড়ি-কমা দেয় না আর অনলাইনের চেয়ে কিছু ভুল বেশি হতে পারে।"))
+        offState = state(c7)
+        offBtn = btn("অফলাইন মডেল নামাও") { downloadModel() }
+        c7.addView(offBtn)
+        c7.addView(note("কখন কোনটা ব্যবহার হবে:"))
+        val mrow = LinearLayout(this)
+        mrow.orientation = LinearLayout.HORIZONTAL
+        mAuto = btn("স্বয়ংক্রিয়") { setNet("auto") }
+        mOn = btn("শুধু অনলাইন") { setNet("online") }
+        mOff = btn("শুধু অফলাইন") { setNet("offline") }
+        for (b in listOf(mAuto, mOn, mOff)) mrow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c7.addView(mrow)
+        c7.addView(note("স্বয়ংক্রিয়: ইন্টারনেট থাকলে অনলাইন (বেশি নির্ভুল), না থাকলে নিজে থেকেই অফলাইন।"))
+        c7.addView(btn("অফলাইন মডেল মুছে ফেলো") { OfflineStt.delete(this); refresh() })
 
         // ধাপ ৪
         val c4 = card(root, "ধাপ ৪: যাতে কখনো বন্ধ না হয়")
@@ -139,6 +162,14 @@ class SetupActivity : Activity() {
         val hasKey = (if (p == "groq") Prefs.groqKey(this) else Prefs.geminiKey(this)).isNotEmpty()
         keyBox.hint = "$name key এখানে পেস্ট করো"
         keyState.text = if (hasKey) "✅ $name key সেভ আছে" else "⚠️ $name key নেই"
+        if (!downloading) {
+            offState.text = if (OfflineStt.ready(this)) "✅ মডেল নামানো আছে (${OfflineStt.sizeMb(this)} MB)" else "⚠️ মডেল নামানো নেই"
+            offBtn.visibility = if (OfflineStt.ready(this)) android.view.View.GONE else android.view.View.VISIBLE
+        }
+        val net = Prefs.getString(this, "net", "auto")
+        mAuto.alpha = if (net == "auto") 1f else 0.45f
+        mOn.alpha = if (net == "online") 1f else 0.45f
+        mOff.alpha = if (net == "offline") 1f else 0.45f
         val crash = Prefs.getString(this, "crash", "")
         crashState.text = if (crash.isEmpty()) "✅ কোনো ক্র্যাশ হয়নি" else "⚠️ অ্যাপ ক্র্যাশ করেছিল — এই লেখার স্ক্রিনশট পাঠাও:\n$crash"
         val last = Prefs.getString(this, "last", "")
@@ -150,6 +181,33 @@ class SetupActivity : Activity() {
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val me = ComponentName(this, VoiceService::class.java).flattenToString()
         return enabled.split(':').any { it.equals(me, true) }
+    }
+
+    private fun setNet(n: String) {
+        Prefs.putString(this, "net", n)
+        refresh()
+    }
+
+    private fun downloadModel() {
+        if (downloading) return
+        downloading = true
+        offBtn.isEnabled = false
+        offState.text = "⏳ নামানো হচ্ছে… 0%"
+        val app = applicationContext
+        thread {
+            val msg = try {
+                OfflineStt.download(app) { p -> runOnUiThread { offState.text = "⏳ নামানো হচ্ছে… $p% (স্ক্রিন খোলা রাখো)" } }
+                "✅ নামানো শেষ। এখন ইন্টারনেট ছাড়াও কাজ করবে।"
+            } catch (e: Exception) {
+                "❌ " + (e.message ?: "নামানো যায়নি") + " — আবার চাপো"
+            }
+            runOnUiThread {
+                downloading = false
+                offBtn.isEnabled = true
+                refresh()
+                offState.text = msg
+            }
+        }
     }
 
     private fun setProvider(p: String) {

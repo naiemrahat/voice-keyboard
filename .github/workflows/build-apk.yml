@@ -23,6 +23,26 @@ jobs:
         with:
           gradle-version: 8.10.2
 
+      - name: Download sherpa-onnx (offline speech library)
+        run: |
+          mkdir -p app/libs
+          curl -sSfL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
+
+      - name: Publish offline model files (once)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view model --json assets -q '.assets[].name' 2>/dev/null | grep -q model.int8.onnx; then
+            echo "model already published"
+          else
+            M=sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05
+            curl -sSfL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$M.tar.bz2
+            tar xjf m.tar.bz2
+            gh release view model >/dev/null 2>&1 || gh release create model --title "offline model" --notes "Omnilingual ASR 300M CTC v2 int8 (Apache-2.0) for offline voice typing" --latest=false
+            gh release upload model $M/model.int8.onnx $M/tokens.txt --clobber
+            rm -rf m.tar.bz2 $M
+          fi
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon
 

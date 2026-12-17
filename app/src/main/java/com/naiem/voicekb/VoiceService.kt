@@ -53,6 +53,10 @@ class VoiceService : AccessibilityService() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         showBubble()
         KeepAliveService.start(this)
+        // অফলাইন মডেল আগে থেকে লোড করে রাখি, যাতে প্রথমবার দেরি না হয়
+        if (Prefs.getString(this, "net", "auto") != "online" && OfflineStt.ready(this)) {
+            thread { try { OfflineStt.load(applicationContext) } catch (_: Exception) {} }
+        }
     }
 
     // কোনো কারণে বাটন হারিয়ে গেলে আবার দেখাই
@@ -265,7 +269,7 @@ class VoiceService : AccessibilityService() {
                 ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
             try { if (old != null) cm.setPrimaryClip(old) } catch (_: Exception) {}
-            if (ok) setState(IDLE, "✅ লেখা হয়েছে (" + String.format("%.1f", lastSec) + " সে)") else copyFallback(text)
+            if (ok) setState(IDLE, "✅ লেখা হয়েছে (" + String.format("%.1f", lastSec) + " সে" + (if (Stt.lastOffline) ", অফলাইন" else "") + ")") else copyFallback(text)
         }, 300)
     }
 

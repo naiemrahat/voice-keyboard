@@ -33,9 +33,34 @@ object Stt {
         return out.toByteArray()
     }
 
+    @Volatile var lastOffline = false
+
+    // মোড: auto = ইন্টারনেট থাকলে অনলাইন, না থাকলে অফলাইন; online; offline
     fun transcribe(ctx: Context, pcm: ByteArray): String {
         val voice = trimSilence(pcm)
         if (voice.size < SAMPLE_RATE / 2) return ""   // ¼ সেকেন্ডের কম কথা
+        val mode = Prefs.getString(ctx, "net", "auto")
+        val offlineOk = OfflineStt.ready(ctx)
+        val hasKey = (if (Prefs.provider(ctx) == "groq") Prefs.groqKey(ctx) else Prefs.geminiKey(ctx)).isNotEmpty()
+
+        fun offline(): String {
+            lastOffline = true
+            return OfflineStt.transcribe(ctx, voice)
+        }
+
+        if (mode == "offline") return offline()
+        if (mode == "auto" && offlineOk && (!hasKey || !OfflineStt.online(ctx))) return offline()
+
+        lastOffline = false
+        return try {
+            online(ctx, voice)
+        } catch (e: IllegalStateException) {
+            val netProblem = e.message?.let { it.contains("ইন্টারনেট") || it.contains("সময় শেষ") || it.contains("সীমা শেষ") } == true
+            if (mode == "auto" && offlineOk && netProblem) offline() else throw e
+        }
+    }
+
+    private fun online(ctx: Context, voice: ByteArray): String {
         return when (Prefs.provider(ctx)) {
             "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, wav(voice))
             else -> gemini(Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)

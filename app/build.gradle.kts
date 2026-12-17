@@ -13,6 +13,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1) + 100
         versionName = "0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // স্থায়ী সাইনিং কী: নতুন বিল্ড পুরনোটার উপর আপডেট হিসেবে বসবে।
@@ -47,4 +48,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    // অফলাইন কথা→লেখা (sherpa-onnx); বিল্ডের সময় GitHub Actions নামিয়ে আনে
+    implementation(files("libs/sherpa-onnx.aar"))
 }
