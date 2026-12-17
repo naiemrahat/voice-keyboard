@@ -10,17 +10,21 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
-import android.view.View
 import android.view.WindowInsets
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import java.io.File
-import java.io.FileOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.concurrent.thread
 
 // সিস্টেম কীবোর্ড: যেকোনো অ্যাপের টেক্সট ফিল্ডে দেখা যাবে।
-// উপরের সারি: স্ট্যাটাস, থিম, মাইক। নিচের সারি: ভাষা, স্পেস, মুছুন, এন্টার।
+// ভয়েস: 🎤 চাপলে শোনা শুরু, আবার চাপলে থামবে এবং লেখা টেক্সট ফিল্ডে বসবে।
 class KeyboardService : InputMethodService() {
 
     private val sampleRate = 16000
@@ -34,13 +38,21 @@ class KeyboardService : InputMethodService() {
         "অ আ ই ঈ উ ঊ এ ঐ ও ঔ",
         "া ি ী ু ূ ে ৈ ো ৌ ্ ং ঃ ঁ"
     )
+    private val emojis = (
+        "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😍 🥰 😘 😋 😛 😜 🤪 😎 🤩 🥳 😏 " +
+        "😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 😢 😭 😤 😠 😡 🤬 😱 😨 😰 😓 🤗 🤔 🤭 🤫 " +
+        "😶 😐 😑 😬 🙄 😯 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 😵 🤯 🤠 🥸 😈 👻 💀 🤡 👽 🤖 " +
+        "💩 😺 😸 😹 😻 😼 😽 🙀 😿 😾 👍 👎 👏 🙏 💪 ❤️ 💔 🔥 ⭐ ✨ 🎉 🎂 🌹 💯 ✅ ❌"
+        ).split(" ")
 
     @Volatile
     private var recording = false
     private var banglaMode = false
     private var darkMode = false
+    private var showEmoji = false
 
     private var container: LinearLayout? = null
+    private var keysHost: ScrollView? = null
     private var keysArea: LinearLayout? = null
     private var statusView: TextView? = null
     private var micButton: Button? = null
@@ -67,18 +79,21 @@ class KeyboardService : InputMethodService() {
         statusView = status
         toolbar.addView(status)
 
+        toolbar.addView(makeKey("😀", 0.6f) { toggleEmoji() })
         toolbar.addView(makeKey("🌓", 0.6f) { toggleTheme() })
-
         val mic = makeKey("🎤 ভয়েস", 1.4f) { toggleRecording() }
         micButton = mic
         toolbar.addView(mic)
-
         root.addView(toolbar)
 
-        val keys = LinearLayout(this)
-        keys.orientation = LinearLayout.VERTICAL
-        keysArea = keys
-        root.addView(keys)
+        val area = LinearLayout(this)
+        area.orientation = LinearLayout.VERTICAL
+        keysArea = area
+
+        val host = ScrollView(this)
+        host.addView(area)
+        keysHost = host
+        root.addView(host)
 
         applyTheme()
         buildKeys()
@@ -88,6 +103,31 @@ class KeyboardService : InputMethodService() {
     private fun buildKeys() {
         val area = keysArea ?: return
         area.removeAllViews()
+
+        // ইমোজি মোডে স্ক্রল করা যায় এমন উচ্চতা, অক্ষর মোডে প্রয়োজন অনুযায়ী।
+        keysHost?.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            if (showEmoji) dp(330) else LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        if (showEmoji) {
+            for (chunk in emojis.chunked(8)) {
+                val line = LinearLayout(this)
+                line.orientation = LinearLayout.HORIZONTAL
+                for (e in chunk) {
+                    line.addView(makeKey(e, 1f) { commit(e) })
+                }
+                area.addView(line)
+            }
+            val bottom = LinearLayout(this)
+            bottom.orientation = LinearLayout.HORIZONTAL
+            bottom.addView(makeKey("ABC", 1.6f) { showEmoji = false; buildKeys() })
+            bottom.addView(makeKey("স্পেস", 4f) { commit(" ") })
+            bottom.addView(makeKey("⌫", 1.6f) { currentInputConnection?.deleteSurroundingText(1, 0) })
+            bottom.addView(makeKey("↵", 1.6f) { sendDefaultEditorAction(true) })
+            area.addView(bottom)
+            return
+        }
 
         val rows = if (banglaMode) banglaRows else englishRows
         for (row in rows) {
@@ -132,6 +172,11 @@ class KeyboardService : InputMethodService() {
         buildKeys()
     }
 
+    private fun toggleEmoji() {
+        showEmoji = !showEmoji
+        buildKeys()
+    }
+
     private fun toggleTheme() {
         darkMode = !darkMode
         applyTheme()
@@ -169,24 +214,89 @@ class KeyboardService : InputMethodService() {
 
         recording = true
         micButton?.text = "⏹ থামাও"
-        setStatus("রেকর্ড হচ্ছে...")
+        setStatus("শুনছি...")
 
-        val out = File(filesDir, "keyboard_test.pcm")
         thread {
-            val buffer = ByteArray(minBuf)
-            FileOutputStream(out).use { fos ->
-                rec.startRecording()
-                while (recording) {
-                    val n = rec.read(buffer, 0, buffer.size)
-                    if (n > 0) fos.write(buffer, 0, n)
-                }
+            val pcmOut = ByteArrayOutputStream()
+            val chunk = ByteArray(minBuf)
+            rec.startRecording()
+            while (recording) {
+                val n = rec.read(chunk, 0, chunk.size)
+                if (n > 0) pcmOut.write(chunk, 0, n)
             }
             rec.stop()
             rec.release()
+            val pcm = pcmOut.toByteArray()
+
             mainHandler.post {
                 micButton?.text = "🎤 ভয়েস"
-                setStatus("সেভ হয়েছে: ${out.length()} বাইট")
+                setStatus("বুঝছি...")
             }
+
+            val result = try {
+                transcribe(pcm)
+            } catch (e: Exception) {
+                "ERR:" + (e.message ?: "অজানা সমস্যা")
+            }
+            mainHandler.post { handleResult(result) }
+        }
+    }
+
+    private fun handleResult(result: String) {
+        when {
+            result.startsWith("ERR:") -> setStatus("ত্রুটি: " + result.removePrefix("ERR:"))
+            result.isEmpty() -> setStatus("কিছু শোনা যায়নি")
+            else -> {
+                commit(result + " ")
+                setStatus("লেখা হয়েছে")
+            }
+        }
+    }
+
+    // Google Cloud Speech-to-Text (বাংলা + ইংরেজি মিশ্র)। কী না থাকলে স্পষ্ট বার্তা দেয়।
+    private fun transcribe(pcm: ByteArray): String {
+        val key = BuildConfig.GOOGLE_STT_KEY
+        if (key.isEmpty()) throw IllegalStateException("STT কী বসানো নেই")
+        if (pcm.isEmpty()) return ""
+
+        val config = JSONObject()
+            .put("encoding", "LINEAR16")
+            .put("sampleRateHertz", sampleRate)
+            .put("languageCode", "bn-BD")
+            .put("alternativeLanguageCodes", JSONArray().put("en-US"))
+            .put("enableAutomaticPunctuation", true)
+        val audio = JSONObject()
+            .put("content", android.util.Base64.encodeToString(pcm, android.util.Base64.NO_WRAP))
+        val body = JSONObject()
+            .put("config", config)
+            .put("audio", audio)
+
+        val conn = URL("https://speech.googleapis.com/v1/speech:recognize")
+            .openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("X-Goog-Api-Key", key)
+            conn.doOutput = true
+            conn.connectTimeout = 15000
+            conn.readTimeout = 60000
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+
+            val code = conn.responseCode
+            val stream = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?: throw IllegalStateException("সার্ভার $code")
+            val text = stream.bufferedReader().use { it.readText() }
+            if (code !in 200..299) throw IllegalStateException("সার্ভার $code")
+
+            val results = JSONObject(text).optJSONArray("results") ?: return ""
+            val sb = StringBuilder()
+            for (i in 0 until results.length()) {
+                val alts = results.getJSONObject(i).getJSONArray("alternatives")
+                sb.append(alts.getJSONObject(0).getString("transcript"))
+            }
+            return sb.toString().trim()
+        } finally {
+            conn.disconnect()
         }
     }
 

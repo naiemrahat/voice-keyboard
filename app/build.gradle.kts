@@ -13,6 +13,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
+        // GitHub Secret GOOGLE_STT_KEY থেকে আসে; সেট না থাকলে খালি থাকে।
+        buildConfigField("String", "GOOGLE_STT_KEY", "\"" + (System.getenv("GOOGLE_STT_KEY") ?: "") + "\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
