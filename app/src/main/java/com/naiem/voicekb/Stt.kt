@@ -40,6 +40,7 @@ object Stt {
     }
 
     @Volatile var lastOffline = false
+    @Volatile var lastEngine = ""   // কোন সার্ভিস লিখেছে (বাটনের পাশে দেখাই)
     @Volatile private var deadline = 0L   // পুরো অনলাইন চেষ্টার শেষ সময়
 
     // মোড: auto = ইন্টারনেট থাকলে অনলাইন, না থাকলে অফলাইন; online; offline
@@ -52,6 +53,7 @@ object Stt {
 
         fun offline(): String {
             lastOffline = true
+            lastEngine = "অফলাইন"
             return if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.transcribeEn(ctx, voice)
             else EnglishWords.apply(ctx, OfflineStt.transcribe(ctx, voice))
         }
@@ -71,6 +73,7 @@ object Stt {
                 val busy = e.message?.contains("সার্ভার") == true
                 if (busy && Prefs.provider(ctx) != "groq" && Prefs.groqKey(ctx).isNotEmpty()) {
                     deadline = System.currentTimeMillis() + 12_000L
+                    lastEngine = "Groq (Gemini ব্যস্ত ছিল)"
                     groq(Prefs.groqKey(ctx), wav(voice)).trim()
                 } else throw e
             }
@@ -82,6 +85,7 @@ object Stt {
     }
 
     private fun online(ctx: Context, voice: ByteArray): String {
+        lastEngine = if (Prefs.provider(ctx) == "groq") "Groq" else "Gemini"
         return when (Prefs.provider(ctx)) {
             "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, wav(voice))
             else -> gemini(ctx, Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)
@@ -270,6 +274,7 @@ object Stt {
                 break
             }
             if (code in 200..299) {
+                if (model != models[0].first) lastEngine = "Gemini ($model)"
                 val cands = JSONObject(text).optJSONArray("candidates") ?: return ""
                 val ps = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
                 val sb = StringBuilder()

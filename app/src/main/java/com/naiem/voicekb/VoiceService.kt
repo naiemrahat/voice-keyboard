@@ -312,7 +312,7 @@ class VoiceService : AccessibilityService() {
                 ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
             try { if (old != null) cm.setPrimaryClip(old) } catch (_: Exception) {}
-            if (ok) setState(IDLE, "✅ লেখা হয়েছে (" + String.format("%.1f", lastSec) + " সে" + (if (Stt.lastOffline) ", অফলাইন" else "") + ")") else copyFallback(text)
+            if (ok) setState(IDLE, "✅ লেখা হয়েছে (" + String.format("%.1f", lastSec) + " সে, " + Stt.lastEngine + ")") else copyFallback(text)
         }, 300)
     }
 
