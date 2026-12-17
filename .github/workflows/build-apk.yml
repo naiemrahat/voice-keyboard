@@ -28,18 +28,18 @@ jobs:
           mkdir -p app/libs
           curl -sSfL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar
 
-      - name: Publish offline model files (once)
+      - name: Publish offline Bangla model files (once)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view model --json assets -q '.assets[].name' 2>/dev/null | grep -q model.int8.onnx; then
+          if gh release view model-bn --json assets -q '.assets[].name' 2>/dev/null | grep -q encoder.onnx; then
             echo "model already published"
           else
-            M=sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05
+            M=sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09
             curl -sSfL -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$M.tar.bz2
             tar xjf m.tar.bz2
-            gh release view model >/dev/null 2>&1 || gh release create model --title "offline model" --notes "Omnilingual ASR 300M CTC v2 int8 (Apache-2.0) for offline voice typing" --latest=false
-            gh release upload model $M/model.int8.onnx $M/tokens.txt --clobber
+            gh release view model-bn >/dev/null 2>&1 || gh release create model-bn --title "offline Bangla model" --notes "Vosk Bengali streaming Zipformer (Apache-2.0) for offline voice typing" --latest=false
+            gh release upload model-bn $M/encoder.onnx $M/decoder.onnx $M/joiner.onnx $M/tokens.txt --clobber
             rm -rf m.tar.bz2 $M
           fi
 

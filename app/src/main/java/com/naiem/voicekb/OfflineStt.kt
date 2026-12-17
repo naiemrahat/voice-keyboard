@@ -3,42 +3,52 @@ package com.naiem.voicekb
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import com.k2fsa.sherpa.onnx.OfflineModelConfig
-import com.k2fsa.sherpa.onnx.OfflineOmnilingualAsrCtcModelConfig
-import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineRecognizer
+import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-// ইন্টারনেট ছাড়া কথা → লেখা। Meta Omnilingual ASR (বাংলা ও ইংরেজিসহ ১৬০০ ভাষা), ফোনের ভেতরেই চলে।
+// ইন্টারনেট ছাড়া কথা → লেখা। শুধু-বাংলা মডেল (Vosk Bengali Zipformer, Apache-2.0), ফোনের ভেতরেই চলে।
+// অফলাইনে ইংরেজি শব্দও বাংলা অক্ষরে আসবে।
 object OfflineStt {
 
-    private const val BASE = "https://github.com/naiemrahat/voice-keyboard/releases/download/model/"
-    private val FILES = listOf("model.int8.onnx", "tokens.txt")
+    private const val BASE = "https://github.com/naiemrahat/voice-keyboard/releases/download/model-bn/"
+    private val FILES = listOf("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
 
-    @Volatile private var rec: OfflineRecognizer? = null
+    @Volatile private var rec: OnlineRecognizer? = null
 
-    private fun dir(ctx: Context) = File(ctx.filesDir, "offline").apply { mkdirs() }
-    private fun model(ctx: Context) = File(dir(ctx), "model.int8.onnx")
-    private fun tokens(ctx: Context) = File(dir(ctx), "tokens.txt")
+    private fun dir(ctx: Context): File {
+        File(ctx.filesDir, "offline").let { if (it.exists()) it.deleteRecursively() }   // পুরনো বড় মডেল মুছে জায়গা খালি
+        return File(ctx.filesDir, "offline-bn").apply { mkdirs() }
+    }
+    private fun f(ctx: Context, name: String) = File(dir(ctx), name)
 
-    fun ready(ctx: Context) = model(ctx).length() > 100_000_000 && tokens(ctx).length() > 0
+    fun ready(ctx: Context) = f(ctx, "encoder.onnx").length() > 50_000_000 &&
+        FILES.all { f(ctx, it).length() > 0 }
 
-    fun sizeMb(ctx: Context) = (model(ctx).length() + tokens(ctx).length()) / 1_000_000
+    fun sizeMb(ctx: Context) = FILES.sumOf { f(ctx, it).length() } / 1_000_000
 
     @Synchronized
-    fun load(ctx: Context): OfflineRecognizer {
+    fun load(ctx: Context): OnlineRecognizer {
         rec?.let { return it }
         if (!ready(ctx)) throw IllegalStateException("অফলাইন মডেল নামানো নেই — Voice Type অ্যাপ খুলে নামাও")
-        val cfg = OfflineRecognizerConfig(
-            modelConfig = OfflineModelConfig(
-                omnilingual = OfflineOmnilingualAsrCtcModelConfig(model = model(ctx).absolutePath),
-                tokens = tokens(ctx).absolutePath,
+        val cfg = OnlineRecognizerConfig(
+            modelConfig = OnlineModelConfig(
+                transducer = OnlineTransducerModelConfig(
+                    encoder = f(ctx, "encoder.onnx").absolutePath,
+                    decoder = f(ctx, "decoder.onnx").absolutePath,
+                    joiner = f(ctx, "joiner.onnx").absolutePath,
+                ),
+                tokens = f(ctx, "tokens.txt").absolutePath,
                 numThreads = 4,
-            )
+            ),
+            enableEndpoint = false,
+            decodingMethod = "greedy_search",
         )
-        val r = OfflineRecognizer(config = cfg)
+        val r = OnlineRecognizer(config = cfg)
         rec = r
         return r
     }
@@ -54,7 +64,9 @@ object OfflineStt {
         val stream = r.createStream()
         try {
             stream.acceptWaveform(samples, Stt.SAMPLE_RATE)
-            r.decode(stream)
+            stream.acceptWaveform(FloatArray(Stt.SAMPLE_RATE * 8 / 10), Stt.SAMPLE_RATE)   // শেষে একটু নীরবতা
+            stream.inputFinished()
+            while (r.isReady(stream)) r.decode(stream)
             return r.getResult(stream).text.trim()
         } finally {
             stream.release()
@@ -64,7 +76,7 @@ object OfflineStt {
     @Synchronized
     fun delete(ctx: Context) {
         rec?.release(); rec = null
-        dir(ctx).deleteRecursively()
+        File(ctx.filesDir, "offline-bn").deleteRecursively()
     }
 
     // মডেল নামানো (প্রায় ৩৫০ MB) — progress: 0..100
