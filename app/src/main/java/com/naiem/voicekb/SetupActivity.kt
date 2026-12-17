@@ -30,6 +30,8 @@ class SetupActivity : Activity() {
     private lateinit var provGemini: Button
     private lateinit var provGroq: Button
     private lateinit var keyBox: EditText
+    private lateinit var bubbleState: TextView
+    private lateinit var bubbleBtn: Button
     private lateinit var crashState: TextView
     private lateinit var offState: TextView
     private lateinit var offBtn: Button
@@ -65,14 +67,22 @@ class SetupActivity : Activity() {
         })
         root.addView(note("যেকোনো অ্যাপে লেখার ঘরে ট্যাপ করুন → ভাসমান 🎤 একবার চাপুন (লাল হবে) → কথা বলুন → আবার চাপুন → লেখা নিজে বসে যাবে। নিচের ধাপগুলো একবারই করতে হবে।"))
 
+        // ভাসমান বাটন সুইচ
+        val c0 = card(root, "ভাসমান 🎤 বাটন")
+        bubbleState = state(c0)
+        bubbleBtn = btn("ভাসমান বাটন চালু করো") { toggleBubble() }
+        c0.addView(bubbleBtn)
+        c0.addView(note("প্রথমবার \"অন্য অ্যাপের উপরে দেখানো\" (Display over other apps) অনুমতি চাইবে — Voice Type চালু করে ফিরে এসো। vivo/iQOO-তে \"Display pop-up windows\" অনুমতিও চালু রাখো (অ্যাপের সেটিংস → Permissions)।"))
+
         // ধাপ ১
         val c1 = card(root, "ধাপ ১: মাইক পারমিশন")
         micState = state(c1)
         c1.addView(btn("মাইক পারমিশন দাও") { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) })
 
         // ধাপ ২
-        val c2 = card(root, "ধাপ ২: ভাসমান বাটন চালু করো")
+        val c2 = card(root, "ধাপ ২: লেখা নিজে বসানো (Accessibility)")
         a11yState = state(c2)
+        c2.addView(note("এটা চালু থাকলে লেখা নিজে থেকেই ঘরে বসে। বন্ধ থাকলেও বাটন কাজ করবে — তখন লেখা কপি হবে, তুমি Paste করবে।"))
         c2.addView(note("ক) প্রথমে \"Restricted settings অনুমতি\" চাপো → উপরের ডান কোণের ⋮ মেনু → \"Allow restricted settings\"। (অপশন না থাকলে এটা বাদ দাও)"))
         c2.addView(btn("Restricted settings অনুমতি") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -194,7 +204,7 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        KeepAliveService.start(this)
+        if (Prefs.getString(this, "bubble_on", "1") == "1" && Settings.canDrawOverlays(this)) BubbleService.start(this)
         refresh()
     }
 
@@ -206,7 +216,20 @@ class SetupActivity : Activity() {
     private fun refresh() {
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         micState.text = if (mic) "✅ দেওয়া আছে" else "⚠️ এখনো দেওয়া হয়নি"
-        a11yState.text = if (a11yOn()) "✅ চালু আছে — স্ক্রিনে 🎤 বাটন দেখা যাচ্ছে" else "⚠️ এখনো চালু হয়নি"
+        a11yState.text = when {
+            VoiceService.instance != null -> "✅ চালু আছে — লেখা নিজে ঘরে বসবে"
+            a11yOn() -> "⚠️ চালু দেখাচ্ছে কিন্তু ফোন এটা থামিয়ে রেখেছে — Accessibility থেকে একবার বন্ধ করে আবার চালু করো"
+            else -> "⚠️ বন্ধ — লেখা কপি হবে, নিজে Paste করতে হবে"
+        }
+        val on = Prefs.getString(this, "bubble_on", "1") == "1"
+        val canDraw = Settings.canDrawOverlays(this)
+        bubbleState.text = when {
+            !canDraw -> "⚠️ \"অন্য অ্যাপের উপরে দেখানো\" অনুমতি নেই — নিচের বাটন চাপো"
+            on && BubbleService.instance != null -> "✅ চালু — স্ক্রিনে 🎤 বাটন আছে"
+            on -> "⏳ চালু হচ্ছে…"
+            else -> "⏸ বন্ধ করা আছে"
+        }
+        bubbleBtn.text = if (on && canDraw) "ভাসমান বাটন বন্ধ করো" else "ভাসমান বাটন চালু করো"
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         battState.text = if (pm.isIgnoringBatteryOptimizations(packageName)) "✅ ব্যাটারি সীমা নেই" else "⚠️ ব্যাটারি সেভার বন্ধ করে দিতে পারে"
         val p = Prefs.provider(this)
@@ -247,6 +270,23 @@ class SetupActivity : Activity() {
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val me = ComponentName(this, VoiceService::class.java).flattenToString()
         return enabled.split(':').any { it.equals(me, true) }
+    }
+
+    private fun toggleBubble() {
+        if (!Settings.canDrawOverlays(this)) {
+            Prefs.putString(this, "bubble_on", "1")
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        val on = Prefs.getString(this, "bubble_on", "1") == "1" && BubbleService.instance != null
+        if (on) {
+            Prefs.putString(this, "bubble_on", "0")
+            BubbleService.stop(this)
+        } else {
+            Prefs.putString(this, "bubble_on", "1")
+            BubbleService.start(this)
+        }
+        window.decorView.postDelayed({ refresh() }, 400)
     }
 
     private fun setNet(n: String) {

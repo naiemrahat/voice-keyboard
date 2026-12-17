@@ -34,38 +34,9 @@ class App : Application() {
     }
 }
 
-// স্থায়ী নোটিফিকেশনসহ চালু থাকে, যাতে ফোনের ব্যাটারি সেভার অ্যাপটা বন্ধ না করে
-class KeepAliveService : Service() {
-
-    companion object {
-        fun start(ctx: Context) {
-            try {
-                ctx.startForegroundService(Intent(ctx, KeepAliveService::class.java))
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("alive", "Voice Type চালু", NotificationManager.IMPORTANCE_MIN))
-            val open = PendingIntent.getActivity(
-                this, 0, Intent(this, SetupActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-            )
-            val n = Notification.Builder(this, "alive")
-                .setSmallIcon(R.drawable.ic_mic)
-                .setContentTitle("🎤 Voice Type চালু আছে")
-                .setContentText("ভাসমান বাটন চেপে কথা বলুন · Built by Naiem")
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build()
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } catch (_: Exception) {
-            stopSelf()
-        }
-        return START_STICKY
+// ফোন চালু হলে বা অ্যাপ আপডেট হলে ভাসমান বাটন আবার চালু করে (সুইচ চালু থাকলে)
+class BootReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (Prefs.getString(ctx, "bubble_on", "1") == "1") BubbleService.start(ctx)
     }
 }

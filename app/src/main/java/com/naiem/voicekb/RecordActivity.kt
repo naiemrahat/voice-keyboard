@@ -33,13 +33,13 @@ class RecordActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         )
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            VoiceService.instance?.setState(VoiceService.ERROR, "মাইক পারমিশন নেই — অ্যাপ খুলে দাও")
+            BubbleService.instance?.setState(BubbleService.ERROR, "মাইক পারমিশন নেই — অ্যাপ খুলে দাও")
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } else {
             try {
                 startForegroundService(Intent(this, MicService::class.java))
             } catch (e: Exception) {
-                VoiceService.instance?.setState(VoiceService.ERROR, "রেকর্ডিং চালু করা যায়নি")
+                BubbleService.instance?.setState(BubbleService.ERROR, "রেকর্ডিং চালু করা যায়নি")
             }
         }
         finish()
@@ -71,7 +71,7 @@ class MicService : Service() {
                 .build()
             startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: Exception) {
-            VoiceService.instance?.setState(VoiceService.ERROR, "মাইক চালু করা যায়নি")
+            BubbleService.instance?.setState(BubbleService.ERROR, "মাইক চালু করা যায়নি")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -86,7 +86,7 @@ class MicService : Service() {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Stt.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 4)
         } catch (e: Exception) {
-            VoiceService.instance?.setState(VoiceService.ERROR, "মাইক চালু করা যায়নি")
+            BubbleService.instance?.setState(BubbleService.ERROR, "মাইক চালু করা যায়নি")
             finishService(); return
         }
         // পাখা/গাড়ি/টিভির মতো পেছনের আওয়াজ কমানো (থাকলে)
@@ -95,7 +95,7 @@ class MicService : Service() {
                 android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.enabled = true
         } catch (_: Exception) {}
         recording = true
-        VoiceService.instance?.setState(VoiceService.LISTENING, "শুনছি… শেষ হলে আবার চাপো")
+        BubbleService.instance?.setState(BubbleService.LISTENING, "শুনছি… শেষ হলে আবার চাপো")
         val app = applicationContext
 
         thread { Stt.warmUp(app) }
@@ -131,7 +131,7 @@ class MicService : Service() {
                     if (rms > thr) quietSince = now
                     if (now - lastUi > 80) {
                         lastUi = now
-                        VoiceService.instance?.setLevel(if (rms > thr) 0.05 + level else 0.0, now - quietSince, allZero)
+                        BubbleService.instance?.setLevel(if (rms > thr) 0.05 + level else 0.0, now - quietSince, allZero)
                     }
                 }
             } catch (_: Exception) {
@@ -144,7 +144,7 @@ class MicService : Service() {
             Prefs.putString(app, "last_audio", Stt.describe(audio))
             finishService()
             if (send) Dictation.process(app, audio)
-            else VoiceService.instance?.setState(VoiceService.IDLE, null)
+            else BubbleService.instance?.setState(BubbleService.IDLE, null)
         }
     }
 
