@@ -41,6 +41,8 @@ class SetupActivity : Activity() {
     private lateinit var enBtn: Button
     private lateinit var lBn: Button
     private lateinit var lEn: Button
+    private lateinit var sNormal: Button
+    private lateinit var sFast: Button
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -56,6 +58,11 @@ class SetupActivity : Activity() {
         title.textSize = 26f
         title.setTextColor(Color.parseColor("#1A1A1A"))
         root.addView(title)
+        root.addView(TextView(this).apply {
+            text = "Built by Naiem"
+            textSize = 14f
+            setTextColor(Color.parseColor("#4F7CFF"))
+        })
         root.addView(note("যেকোনো অ্যাপে লেখার ঘরে ট্যাপ করুন → ভাসমান 🎤 একবার চাপুন (লাল হবে) → কথা বলুন → আবার চাপুন → লেখা নিজে বসে যাবে। নিচের ধাপগুলো একবারই করতে হবে।"))
 
         // ধাপ ১
@@ -94,6 +101,14 @@ class SetupActivity : Activity() {
         c3.addView(keyBox)
         keyState = state(c3)
         c3.addView(btn("Key সেভ করে পরীক্ষা করো") { saveAndTest() })
+        c3.addView(note("Gemini-র গতি: \"দ্রুত\" হালকা মডেল ব্যবহার করে — লেখা আগে আসে, তবে মাঝে মাঝে একটু কম নির্ভুল হতে পারে। দুটো পরীক্ষা করে দেখো।"))
+        val srow = LinearLayout(this)
+        srow.orientation = LinearLayout.HORIZONTAL
+        sNormal = btn("নির্ভুল (সাধারণ)") { Prefs.putString(this, "speed", "normal"); refresh() }
+        sFast = btn("দ্রুত") { Prefs.putString(this, "speed", "fast"); refresh() }
+        srow.addView(sNormal, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        srow.addView(sFast, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c3.addView(srow)
 
         // অফলাইন
         val c7 = card(root, "অফলাইন মোড (ইন্টারনেট ছাড়া)")
@@ -167,6 +182,13 @@ class SetupActivity : Activity() {
         test.minLines = 3
         c5.addView(test)
 
+        root.addView(TextView(this).apply {
+            text = "🎤 Voice Type · Built by Naiem"
+            textSize = 13f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setPadding(0, dp(24), 0, 0)
+        })
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
@@ -205,6 +227,9 @@ class SetupActivity : Activity() {
         val ol = Prefs.getString(this, "offlang", "bn")
         lBn.alpha = if (ol == "bn") 1f else 0.45f
         lEn.alpha = if (ol == "en") 1f else 0.45f
+        val sp = Prefs.getString(this, "speed", "normal")
+        sNormal.alpha = if (sp == "normal") 1f else 0.45f
+        sFast.alpha = if (sp == "fast") 1f else 0.45f
         val net = Prefs.getString(this, "net", "auto")
         mAuto.alpha = if (net == "auto") 1f else 0.45f
         mOn.alpha = if (net == "online") 1f else 0.45f

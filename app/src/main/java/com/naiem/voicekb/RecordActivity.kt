@@ -103,6 +103,7 @@ class MicService : Service() {
         VoiceService.instance?.setState(VoiceService.LISTENING, "শুনছি… শেষ হলে আবার চাপো")
         val app = applicationContext
 
+        thread { Stt.warmUp(app) }
         thread {
             val pcm = ByteArrayOutputStream()
             val buf = ByteArray(minBuf)

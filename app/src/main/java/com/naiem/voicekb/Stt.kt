@@ -70,7 +70,7 @@ object Stt {
     private fun online(ctx: Context, voice: ByteArray): String {
         return when (Prefs.provider(ctx)) {
             "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, wav(voice))
-            else -> gemini(Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)
+            else -> gemini(ctx, Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)
         }.trim().removeSurrounding("\"").trim()
     }
 
@@ -207,19 +207,36 @@ object Stt {
             .toString()
     }
 
-    private fun gemini(key: String, pcm: ByteArray): String {
+    private fun gemini(ctx: Context, key: String, pcm: ByteArray): String {
         val small = aac(pcm)
         val parts = JSONArray()
             .put(JSONObject().put("text", PROMPT))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", if (small != null) "audio/aac" else "audio/wav")
                 .put("data", Base64.encodeToString(small ?: wav(pcm), Base64.NO_WRAP))))
-        return geminiCall(key, parts)
+        return geminiCall(key, parts, fast = Prefs.getString(ctx, "speed", "normal") == "fast")
     }
 
-    private fun geminiCall(key: String, parts: JSONArray): String {
-        // দ্রুত মডেল আগে; না থাকলে পরেরটা
-        val models = listOf("gemini-2.5-flash" to true, "gemini-flash-latest" to false, "gemini-2.0-flash" to false)
+    // রেকর্ডিং শুরু হলেই সার্ভারের সাথে সংযোগ খুলে রাখি, যাতে পাঠানোর সময় সেই সময়টা বাঁচে
+    fun warmUp(ctx: Context) {
+        if (Prefs.getString(ctx, "net", "auto") == "offline") return
+        val url = if (Prefs.provider(ctx) == "groq") "https://api.groq.com/openai/v1/models"
+            else "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"
+        try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 5000; c.readTimeout = 5000
+            if (Prefs.provider(ctx) == "groq") c.setRequestProperty("Authorization", "Bearer " + Prefs.groqKey(ctx))
+            else c.setRequestProperty("x-goog-api-key", Prefs.geminiKey(ctx))
+            (if (c.responseCode in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() }
+            // disconnect() করি না — সংযোগটা পরের অনুরোধে আবার ব্যবহার হবে
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun geminiCall(key: String, parts: JSONArray, fast: Boolean = false): String {
+        // দ্রুত মোডে হালকা মডেল আগে; না থাকলে পরেরটা
+        val normal = listOf("gemini-2.5-flash" to true, "gemini-flash-latest" to false, "gemini-2.0-flash" to false)
+        val models = if (fast) listOf("gemini-2.5-flash-lite" to true, "gemini-flash-lite-latest" to false) + normal else normal
         var last = "মডেল পাওয়া যায়নি"
         for ((model, noThinking) in models) {
             val (code, text) = post(
@@ -311,8 +328,6 @@ object Stt {
             throw IllegalStateException("ইন্টারনেট নেই")
         } catch (e: SocketTimeoutException) {
             throw IllegalStateException("সময় শেষ — ইন্টারনেট ধীর, আবার চেষ্টা করো")
-        } finally {
-            conn.disconnect()
         }
     }
 }

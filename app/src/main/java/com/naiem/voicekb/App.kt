@@ -58,7 +58,7 @@ class KeepAliveService : Service() {
             val n = Notification.Builder(this, "alive")
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle("🎤 Voice Type চালু আছে")
-                .setContentText("ভাসমান বাটন চেপে কথা বলুন")
+                .setContentText("ভাসমান বাটন চেপে কথা বলুন · Built by Naiem")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build()
