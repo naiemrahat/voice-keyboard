@@ -45,7 +45,7 @@ class SetupActivity : Activity() {
         title.textSize = 26f
         title.setTextColor(Color.parseColor("#1A1A1A"))
         root.addView(title)
-        root.addView(note("যেকোনো অ্যাপে লেখার ঘরে ট্যাপ করে ভাসমান 🎤 বাটন চাপুন, কথা বলুন — লেখা নিজে বসে যাবে। নিচের ধাপগুলো একবারই করতে হবে।"))
+        root.addView(note("যেকোনো অ্যাপে লেখার ঘরে ট্যাপ করুন → ভাসমান 🎤 একবার চাপুন (লাল হবে) → কথা বলুন → আবার চাপুন → লেখা নিজে বসে যাবে। নিচের ধাপগুলো একবারই করতে হবে।"))
 
         // ধাপ ১
         val c1 = card(root, "ধাপ ১: মাইক পারমিশন")
@@ -126,6 +126,8 @@ class SetupActivity : Activity() {
         val hasKey = (if (p == "groq") Prefs.groqKey(this) else Prefs.geminiKey(this)).isNotEmpty()
         keyBox.hint = "$name key এখানে পেস্ট করো"
         keyState.text = if (hasKey) "✅ $name key সেভ আছে" else "⚠️ $name key নেই"
+        val last = Prefs.getString(this, "last", "")
+        if (last.isNotEmpty()) keyState.text = keyState.text.toString() + "\nশেষ ভয়েস: " + last
     }
 
     private fun a11yOn(): Boolean {
