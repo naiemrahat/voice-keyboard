@@ -59,7 +59,7 @@ class SetupActivity : Activity() {
         title.setTextColor(Color.parseColor("#1A1A1A"))
         root.addView(title)
         root.addView(TextView(this).apply {
-            text = "Built by Naiem"
+            text = "Built by Naiem · ভার্সন " + try { packageManager.getPackageInfo(packageName, 0).versionName } catch (_: Exception) { "?" }
             textSize = 14f
             setTextColor(Color.parseColor("#4F7CFF"))
         })

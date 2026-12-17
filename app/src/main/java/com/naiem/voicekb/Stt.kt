@@ -40,6 +40,7 @@ object Stt {
     }
 
     @Volatile var lastOffline = false
+    @Volatile private var deadline = 0L   // পুরো অনলাইন চেষ্টার শেষ সময়
 
     // মোড: auto = ইন্টারনেট থাকলে অনলাইন, না থাকলে অফলাইন; online; offline
     fun transcribe(ctx: Context, pcm: ByteArray): String {
@@ -59,15 +60,19 @@ object Stt {
         if (mode == "auto" && offlineOk && (!hasKey || !OfflineStt.online(ctx))) return offline()
 
         lastOffline = false
+        // অডিওর দৈর্ঘ্য অনুযায়ী অনলাইনের জন্য সর্বোচ্চ সময় (১২–৩৫ সেকেন্ড), তারপর বিকল্পে যায়
+        val audioSec = voice.size / 2 / SAMPLE_RATE
+        deadline = System.currentTimeMillis() + (12_000L + audioSec * 400L).coerceAtMost(35_000L)
         return try {
             try {
                 online(ctx, voice)
             } catch (e: IllegalStateException) {
                 // Gemini ব্যস্ত/কাজ না করলে Groq key থাকলে Groq দিয়ে চেষ্টা
                 val busy = e.message?.contains("সার্ভার") == true
-                if (busy && Prefs.provider(ctx) != "groq" && Prefs.groqKey(ctx).isNotEmpty())
+                if (busy && Prefs.provider(ctx) != "groq" && Prefs.groqKey(ctx).isNotEmpty()) {
+                    deadline = System.currentTimeMillis() + 12_000L
                     groq(Prefs.groqKey(ctx), wav(voice)).trim()
-                else throw e
+                } else throw e
             }
         } catch (e: Exception) {
             val netProblem = e !is IllegalStateException ||
@@ -245,12 +250,12 @@ object Stt {
 
     private fun geminiCall(key: String, parts: JSONArray, fast: Boolean = false): String {
         // দ্রুত মোডে হালকা মডেল আগে; না থাকলে পরেরটা
-        val normal = listOf("gemini-2.5-flash" to true, "gemini-flash-latest" to false, "gemini-2.0-flash" to false)
-        val models = if (fast) listOf("gemini-2.5-flash-lite" to true, "gemini-flash-lite-latest" to false) + normal else normal
+        val normal = listOf("gemini-2.5-flash" to true, "gemini-flash-latest" to false, "gemini-2.5-flash-lite" to true)
+        val models = if (fast) listOf("gemini-2.5-flash-lite" to true, "gemini-flash-lite-latest" to false, "gemini-2.5-flash" to true) else normal
         var last = "মডেল পাওয়া যায়নি"
         for ((model, noThinking) in models) {
+            if (deadline > 0 && System.currentTimeMillis() > deadline - 2500) break
             val body = geminiBody(parts, noThinking).toByteArray(Charsets.UTF_8)
-            var attempt = 0
             var code: Int
             var text: String
             while (true) {
@@ -261,7 +266,7 @@ object Stt {
                 )
                 code = r.first; text = r.second
                 // সার্ভার ব্যস্ত হলে একটু থেমে একবার আবার চেষ্টা
-                if (code in listOf(500, 502, 503, 504) && attempt == 0) { attempt++; Thread.sleep(700); continue }
+                // ব্যস্ত হলে অপেক্ষা না করে সাথে সাথে পরের মডেলে যাই
                 break
             }
             if (code in 200..299) {
@@ -315,6 +320,7 @@ object Stt {
 
     // ---------- key পরীক্ষা ----------
     fun test(ctx: Context): String {
+        deadline = 0L
         return if (Prefs.provider(ctx) == "groq") {
             val key = Prefs.groqKey(ctx).ifEmpty { return "❌ Groq key নেই" }
             val (code, _) = request("GET", "https://api.groq.com/openai/v1/models", mapOf("Authorization" to "Bearer $key"), null)
@@ -334,8 +340,9 @@ object Stt {
         try {
             conn.requestMethod = method
             for ((k, v) in headers) conn.setRequestProperty(k, v)
-            conn.connectTimeout = 10000
-            conn.readTimeout = 40000
+            val left = if (deadline > 0) (deadline - System.currentTimeMillis()).coerceIn(3000L, 40000L).toInt() else 40000
+            conn.connectTimeout = minOf(8000, left)
+            conn.readTimeout = left
             if (body != null) {
                 conn.doOutput = true
                 conn.setFixedLengthStreamingMode(body.size)
