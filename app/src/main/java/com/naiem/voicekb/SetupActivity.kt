@@ -2,8 +2,10 @@ package com.naiem.voicekb
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -19,20 +21,21 @@ import android.widget.TextView
 // API key শুধু ফোনের ভেতরে (অ্যাপের নিজস্ব জায়গায়) সেভ থাকে।
 class SetupActivity : Activity() {
 
+    private lateinit var status: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.gravity = Gravity.CENTER_HORIZONTAL
         root.setBackgroundColor(Color.WHITE)
-        root.setPadding(48, 96, 48, 48)
+        root.setPadding(48, 96, 48, 96)
 
         fun label(t: String, size: Float = 16f) = TextView(this).apply {
             text = t
             textSize = size
             setTextColor(Color.BLACK)
-            setPadding(0, 24, 0, 8)
+            setPadding(0, 28, 0, 8)
         }
 
         root.addView(label("Voice Keyboard সেটআপ", 22f))
@@ -43,40 +46,52 @@ class SetupActivity : Activity() {
             setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
         })
 
-        root.addView(label("ধাপ ২: Google API key বসাও"))
-        val status = label("", 14f)
+        root.addView(label("ধাপ ২: ভয়েসের জন্য ফ্রি Gemini API key"))
+        root.addView(TextView(this).apply {
+            text = "নিচের বাটনে AI Studio খুলবে। সেখানে \"Create API key\" চাপো। key-টা AIza দিয়ে শুরু হবে। কপি করে নিচের ঘরে পেস্ট করো। কার্ড লাগবে না।"
+            textSize = 14f
+            setTextColor(Color.DKGRAY)
+        })
+        root.addView(Button(this).apply {
+            text = "AI Studio খুলো"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+            }
+        })
         val keyBox = EditText(this).apply {
-            hint = "এখানে API key পেস্ট করো"
+            hint = "AIza... key এখানে পেস্ট করো"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Color.BLACK)
         }
         root.addView(keyBox)
+        status = label("", 14f)
         root.addView(Button(this).apply {
             text = "Key সেভ করো"
             setOnClickListener {
                 val k = keyBox.text.toString().trim()
-                if (k.isEmpty()) {
-                    status.text = "❌ Key খালি"
-                } else {
-                    KeyStore.save(this@SetupActivity, k)
-                    keyBox.setText("")
-                    status.text = "✅ Key সেভ হয়েছে। কীবোর্ড চালু।"
+                when {
+                    k.isEmpty() -> status.text = "❌ Key খালি"
+                    !k.startsWith("AIza") -> status.text = "❌ এটা ঠিক key না। AI Studio-র key AIza দিয়ে শুরু হয়।"
+                    else -> {
+                        Prefs.setKey(this@SetupActivity, k)
+                        keyBox.setText("")
+                        status.text = "✅ Key সেভ হয়েছে। ভয়েস চালু।"
+                    }
                 }
             }
         })
         root.addView(Button(this).apply {
             text = "Key মুছে ফেলো"
             setOnClickListener {
-                KeyStore.save(this@SetupActivity, "")
+                Prefs.setKey(this@SetupActivity, "")
                 status.text = "Key মুছে ফেলা হয়েছে"
             }
         })
-        status.text = if (KeyStore.get(this).isNotEmpty()) "✅ Key আগে থেকেই সেভ আছে" else "⚠️ এখনো কোনো key নেই"
         root.addView(status)
 
         root.addView(label("ধাপ ৩: কীবোর্ড চালু করো"))
         root.addView(Button(this).apply {
-            text = "সেটিংসে কীবোর্ড অন করো"
+            text = "সেটিংসে Voice Keyboard অন করো"
             setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         })
 
@@ -88,20 +103,29 @@ class SetupActivity : Activity() {
             }
         })
 
+        root.addView(label("পরীক্ষা করো:"))
+        root.addView(EditText(this).apply {
+            hint = "এখানে ট্যাপ করে কীবোর্ড দেখো"
+            setTextColor(Color.BLACK)
+        })
+
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        status.text = if (Prefs.key(this).isNotEmpty()) "✅ Key সেভ করা আছে" else "⚠️ এখনো কোনো key নেই"
     }
 }
 
-object KeyStore {
-    private const val PREFS = "voicekb"
-    private const val KEY = "google_stt_key"
+object Prefs {
+    private fun p(ctx: Context) = ctx.getSharedPreferences("voicekb", Context.MODE_PRIVATE)
 
-    fun save(ctx: android.content.Context, value: String) {
-        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .edit().putString(KEY, value).apply()
-    }
+    fun key(ctx: Context): String = p(ctx).getString("gemini_key", "") ?: ""
+    fun setKey(ctx: Context, v: String) = p(ctx).edit().putString("gemini_key", v).apply()
 
-    fun get(ctx: android.content.Context): String =
-        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .getString(KEY, "") ?: ""
+    fun getString(ctx: Context, name: String, def: String): String = p(ctx).getString(name, def) ?: def
+    fun putString(ctx: Context, name: String, v: String) = p(ctx).edit().putString(name, v).apply()
+    fun getInt(ctx: Context, name: String, def: Int): Int = p(ctx).getInt(name, def)
+    fun putInt(ctx: Context, name: String, v: Int) = p(ctx).edit().putInt(name, v).apply()
 }

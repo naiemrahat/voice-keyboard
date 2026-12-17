@@ -11,17 +11,27 @@ android {
         applicationId = "com.naiem.voicekb"
         minSdk = 34
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1) + 100
+        versionName = "0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
     }
 
-    buildFeatures {
-        buildConfig = true
+    // স্থায়ী সাইনিং কী: নতুন বিল্ড পুরনোটার উপর আপডেট হিসেবে বসবে।
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("release.keystore")
+            storePassword = "voicekb123"
+            keyAlias = "voicekb"
+            keyPassword = "voicekb123"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
 
