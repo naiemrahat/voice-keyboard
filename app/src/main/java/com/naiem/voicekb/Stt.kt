@@ -38,7 +38,7 @@ object Stt {
 
     // মোড: auto = ইন্টারনেট থাকলে অনলাইন, না থাকলে অফলাইন; online; offline
     fun transcribe(ctx: Context, pcm: ByteArray): String {
-        val voice = trimSilence(pcm)
+        val voice = normalize(trimSilence(pcm))
         if (voice.size < SAMPLE_RATE / 2) return ""   // ¼ সেকেন্ডের কম কথা
         val mode = Prefs.getString(ctx, "net", "auto")
         val offlineOk = if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.enReady(ctx) else OfflineStt.ready(ctx)
@@ -89,13 +89,33 @@ object Stt {
         val noise = sorted[n / 10]
         val peak = sorted[n - 1]
         // নিচু গলার কথাও যেন বাদ না পড়ে: সর্বোচ্চ আওয়াজের ১০%-এর বেশি হলেই কথা ধরি
-        val thr = minOf(maxOf(noise * 3, 150.0), peak * 0.10)
+        val thr = minOf(maxOf(noise * 2.5, 60.0), peak * 0.10)
         var first = energy.indexOfFirst { it > thr }
         var last = energy.indexOfLast { it > thr }
         if (first < 0) return ByteArray(0)
         first = maxOf(0, first - 15)               // ৩০০ মি.সে. আগে থেকে রাখি
         last = minOf(n - 1, last + 40)              // ৮০০ মি.সে. পরে পর্যন্ত
         return pcm.copyOfRange(first * frame, (last + 1) * frame)
+    }
+
+    // আস্তে বলা কথার আওয়াজ বাড়ায় (সর্বোচ্চ ১৫ গুণ), যাতে AI ঠিকমতো শুনতে পায়
+    fun normalize(pcm: ByteArray): ByteArray {
+        val n = pcm.size / 2
+        if (n == 0) return pcm
+        val mags = IntArray(n)
+        for (i in 0 until n) mags[i] = abs(((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 255)).toShort().toInt())
+        val sorted = mags.copyOf().also { it.sort() }
+        val ref = maxOf(sorted[(n * 0.995).toInt().coerceAtMost(n - 1)], 1)   // বিচ্ছিন্ন চড়া শব্দ বাদ দিয়ে
+        val gain = (16000.0 / ref).coerceIn(1.0, 15.0)
+        if (gain < 1.2) return pcm
+        val out = ByteArray(pcm.size)
+        for (i in 0 until n) {
+            val s = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 255)).toShort().toInt()
+            val v = (s * gain).toInt().coerceIn(-32767, 32767)
+            out[2 * i] = (v and 255).toByte()
+            out[2 * i + 1] = ((v shr 8) and 255).toByte()
+        }
+        return out
     }
 
     // রেকর্ডিংয়ের সংক্ষিপ্ত বিবরণ (সমস্যা খুঁজতে)

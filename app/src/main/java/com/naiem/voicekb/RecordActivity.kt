@@ -89,6 +89,11 @@ class MicService : Service() {
             VoiceService.instance?.setState(VoiceService.ERROR, "মাইক চালু করা যায়নি")
             finishService(); return
         }
+        // ফোনের নিজস্ব স্বয়ংক্রিয় ভলিউম বাড়ানো (থাকলে)
+        try {
+            if (android.media.audiofx.AutomaticGainControl.isAvailable())
+                android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.enabled = true
+        } catch (_: Exception) {}
         recording = true
         VoiceService.instance?.setState(VoiceService.LISTENING, "শুনছি… শেষ হলে আবার চাপো")
         val app = applicationContext
@@ -101,6 +106,8 @@ class MicService : Service() {
                 rec.startRecording()
                 var quietSince = System.currentTimeMillis()
                 var lastUi = 0L
+                var noise = 0.0          // ঘরের স্বাভাবিক আওয়াজ (নিজে থেকে শেখে)
+                var frames = 0
                 while (recording && pcm.size() < max) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n <= 0) continue
@@ -116,10 +123,14 @@ class MicService : Service() {
                     }
                     val rms = Math.sqrt(sum / (n / 2))
                     val now = System.currentTimeMillis()
-                    if (rms > 250) quietSince = now
+                    frames++
+                    noise = if (frames < 5) rms else if (rms < noise) noise * 0.7 + rms * 0.3 else noise * 0.995 + rms * 0.005
+                    val thr = maxOf(noise * 2.2, 40.0)
+                    val level = ((rms - thr) / maxOf(thr * 8, 400.0)).coerceIn(0.0, 1.0)
+                    if (rms > thr) quietSince = now
                     if (now - lastUi > 80) {
                         lastUi = now
-                        VoiceService.instance?.setLevel(rms, now - quietSince, allZero)
+                        VoiceService.instance?.setLevel(if (rms > thr) 0.05 + level else 0.0, now - quietSince, allZero)
                     }
                 }
             } catch (_: Exception) {
