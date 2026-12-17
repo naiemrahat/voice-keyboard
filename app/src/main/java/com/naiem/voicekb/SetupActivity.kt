@@ -48,7 +48,7 @@ class SetupActivity : Activity() {
 
         root.addView(label("ধাপ ২: ভয়েসের জন্য ফ্রি Gemini API key"))
         root.addView(TextView(this).apply {
-            text = "নিচের বাটনে AI Studio খুলবে। সেখানে \"Create API key\" চাপো। key-টা AIza দিয়ে শুরু হবে। কপি করে নিচের ঘরে পেস্ট করো। কার্ড লাগবে না।"
+            text = "নিচের বাটনে AI Studio খুলবে। সেখানে \"Create API key\" চাপো। যে key দেখাবে সেটা পুরোটা কপি করে নিচের ঘরে পেস্ট করো। কার্ড লাগবে না।"
             textSize = 14f
             setTextColor(Color.DKGRAY)
         })
@@ -59,7 +59,7 @@ class SetupActivity : Activity() {
             }
         })
         val keyBox = EditText(this).apply {
-            hint = "AIza... key এখানে পেস্ট করো"
+            hint = "API key এখানে পেস্ট করো"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Color.BLACK)
         }
@@ -71,7 +71,6 @@ class SetupActivity : Activity() {
                 val k = keyBox.text.toString().trim()
                 when {
                     k.isEmpty() -> status.text = "❌ Key খালি"
-                    !k.startsWith("AIza") -> status.text = "❌ এটা ঠিক key না। AI Studio-র key AIza দিয়ে শুরু হয়।"
                     else -> {
                         Prefs.setKey(this@SetupActivity, k)
                         keyBox.setText("")
