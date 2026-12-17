@@ -21,7 +21,8 @@ object Stt {
         "You are a strict verbatim speech-to-text transcriber, not an editor. Write down exactly the words the main speaker said, in the same order. " +
             "NEVER correct grammar, NEVER change verb forms, NEVER replace regional, dialect or informal Bangla words with standard ones " +
             "(for example if the speaker says \"খায় না\" write \"খায় না\", not \"খাস না\"; keep words like খাইছি, করতেছি, যাইতেছি, কইলাম exactly as spoken). " +
-            "Do not translate, summarize, complete or add anything. " +
+            "Do not translate, summarize, complete, rephrase, reorder or add anything. Do not make sentences sound nicer or more formal. " +
+            "If a word is unclear, write what it sounds like; never guess a different word that fits the meaning better. " +
             "Bangla speech must be written in Bengali script (বাংলা অক্ষর), never in English letters. English speech must be written in English letters. " +
             "If one sentence mixes both languages, write each word in the language it was spoken in. " +
             "Only transcribe the main speaker who is closest and loudest to the microphone; ignore background voices, TV, other people talking far away, and noise. " +
@@ -93,7 +94,7 @@ object Stt {
         val noise = sorted[n / 10]
         val peak = sorted[n - 1]
         // নিচু গলার কথাও যেন বাদ না পড়ে: সর্বোচ্চ আওয়াজের ১০%-এর বেশি হলেই কথা ধরি
-        val thr = minOf(maxOf(noise * 2.5, 60.0), peak * 0.10)
+        val thr = minOf(maxOf(noise * 3.0, 120.0), peak * 0.15)
         var first = energy.indexOfFirst { it > thr }
         var last = energy.indexOfLast { it > thr }
         if (first < 0) return ByteArray(0)
@@ -102,7 +103,7 @@ object Stt {
         return pcm.copyOfRange(first * frame, (last + 1) * frame)
     }
 
-    // আস্তে বলা কথার আওয়াজ বাড়ায় (সর্বোচ্চ ১৫ গুণ), যাতে AI ঠিকমতো শুনতে পায়
+    // আস্তে বলা কথার আওয়াজ একটু বাড়ায় (সর্বোচ্চ ৪ গুণ) — বেশি বাড়ালে পেছনের শব্দও বেড়ে যায়
     fun normalize(pcm: ByteArray): ByteArray {
         val n = pcm.size / 2
         if (n == 0) return pcm
@@ -110,7 +111,7 @@ object Stt {
         for (i in 0 until n) mags[i] = abs(((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 255)).toShort().toInt())
         val sorted = mags.copyOf().also { it.sort() }
         val ref = maxOf(sorted[(n * 0.995).toInt().coerceAtMost(n - 1)], 1)   // বিচ্ছিন্ন চড়া শব্দ বাদ দিয়ে
-        val gain = (16000.0 / ref).coerceIn(1.0, 15.0)
+        val gain = (12000.0 / ref).coerceIn(1.0, 4.0)
         if (gain < 1.2) return pcm
         val out = ByteArray(pcm.size)
         for (i in 0 until n) {
@@ -202,7 +203,8 @@ object Stt {
         val gen = JSONObject().put("temperature", 0)
         if (noThinking) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         return JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", PROMPT))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
             .put("generationConfig", gen)
             .toString()
     }
@@ -210,7 +212,7 @@ object Stt {
     private fun gemini(ctx: Context, key: String, pcm: ByteArray): String {
         val small = aac(pcm)
         val parts = JSONArray()
-            .put(JSONObject().put("text", PROMPT))
+            .put(JSONObject().put("text", "Transcribe this audio word for word, exactly as spoken. Do not rephrase."))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", if (small != null) "audio/aac" else "audio/wav")
                 .put("data", Base64.encodeToString(small ?: wav(pcm), Base64.NO_WRAP))))

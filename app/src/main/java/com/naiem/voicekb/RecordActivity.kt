@@ -89,11 +89,6 @@ class MicService : Service() {
             VoiceService.instance?.setState(VoiceService.ERROR, "মাইক চালু করা যায়নি")
             finishService(); return
         }
-        // ফোনের নিজস্ব স্বয়ংক্রিয় ভলিউম বাড়ানো (থাকলে)
-        try {
-            if (android.media.audiofx.AutomaticGainControl.isAvailable())
-                android.media.audiofx.AutomaticGainControl.create(rec.audioSessionId)?.enabled = true
-        } catch (_: Exception) {}
         // পাখা/গাড়ি/টিভির মতো পেছনের আওয়াজ কমানো (থাকলে)
         try {
             if (android.media.audiofx.NoiseSuppressor.isAvailable())
@@ -131,7 +126,7 @@ class MicService : Service() {
                     val now = System.currentTimeMillis()
                     frames++
                     noise = if (frames < 5) rms else if (rms < noise) noise * 0.7 + rms * 0.3 else noise * 0.995 + rms * 0.005
-                    val thr = maxOf(noise * 2.2, 40.0)
+                    val thr = maxOf(noise * 3.0, 120.0)
                     val level = ((rms - thr) / maxOf(thr * 8, 400.0)).coerceIn(0.0, 1.0)
                     if (rms > thr) quietSince = now
                     if (now - lastUi > 80) {
