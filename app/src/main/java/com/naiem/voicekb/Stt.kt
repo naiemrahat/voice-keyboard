@@ -34,12 +34,99 @@ object Stt {
     }
 
     fun transcribe(ctx: Context, pcm: ByteArray): String {
-        if (pcm.size < SAMPLE_RATE) return ""   // আধা সেকেন্ডের কম
-        val audio = wav(pcm)
+        val voice = trimSilence(pcm)
+        if (voice.size < SAMPLE_RATE / 2) return ""   // ¼ সেকেন্ডের কম কথা
         return when (Prefs.provider(ctx)) {
-            "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, audio)
-            else -> gemini(Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, audio)
+            "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, wav(voice))
+            else -> gemini(Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)
         }.trim().removeSurrounding("\"").trim()
+    }
+
+    // কথার আগে-পরের নীরব অংশ কেটে ফেলে (পাঠাতে কম সময় লাগে)
+    fun trimSilence(pcm: ByteArray): ByteArray {
+        val frame = SAMPLE_RATE / 50 * 2          // ২০ মিলিসেকেন্ড
+        val n = pcm.size / frame
+        if (n < 5) return pcm
+        val energy = DoubleArray(n)
+        for (f in 0 until n) {
+            var sum = 0.0
+            var i = f * frame
+            while (i < f * frame + frame) {
+                val s = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 255)).toShort().toInt()
+                sum += (s * s).toDouble(); i += 2
+            }
+            energy[f] = Math.sqrt(sum / (frame / 2))
+        }
+        val sorted = energy.sorted()
+        val noise = sorted[n / 10]
+        val thr = maxOf(noise * 3, 350.0)
+        var first = energy.indexOfFirst { it > thr }
+        var last = energy.indexOfLast { it > thr }
+        if (first < 0) return ByteArray(0)
+        first = maxOf(0, first - 15)               // ৩০০ মি.সে. আগে থেকে রাখি
+        last = minOf(n - 1, last + 20)              // ৪০০ মি.সে. পরে পর্যন্ত
+        return pcm.copyOfRange(first * frame, (last + 1) * frame)
+    }
+
+    // PCM → AAC (ADTS), WAV-এর প্রায় ৮ ভাগের ১ ভাগ আকার
+    fun aac(pcm: ByteArray): ByteArray? {
+        return try {
+            val mime = android.media.MediaFormat.MIMETYPE_AUDIO_AAC
+            val fmt = android.media.MediaFormat.createAudioFormat(mime, SAMPLE_RATE, 1)
+            fmt.setInteger(android.media.MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            fmt.setInteger(android.media.MediaFormat.KEY_BIT_RATE, 32000)
+            fmt.setInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+            val codec = android.media.MediaCodec.createEncoderByType(mime)
+            codec.configure(fmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            val out = ByteArrayOutputStream()
+            val info = android.media.MediaCodec.BufferInfo()
+            var inPos = 0
+            var inputDone = false
+            var outputDone = false
+            while (!outputDone) {
+                if (!inputDone) {
+                    val idx = codec.dequeueInputBuffer(10000)
+                    if (idx >= 0) {
+                        val buf = codec.getInputBuffer(idx)!!
+                        buf.clear()
+                        val len = minOf(buf.capacity(), pcm.size - inPos)
+                        val pts = (inPos / 2).toLong() * 1_000_000L / SAMPLE_RATE
+                        if (len <= 0) {
+                            codec.queueInputBuffer(idx, 0, 0, pts, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            buf.put(pcm, inPos, len)
+                            codec.queueInputBuffer(idx, 0, len, pts, 0)
+                            inPos += len
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 10000)
+                if (o >= 0) {
+                    val buf = codec.getOutputBuffer(o)!!
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                        val data = ByteArray(info.size)
+                        buf.position(info.offset); buf.get(data)
+                        val len = data.size + 7
+                        // ADTS হেডার: AAC-LC, 16kHz (index 8), mono
+                        out.write(0xFF); out.write(0xF1)
+                        out.write((1 shl 6) or (8 shl 2))
+                        out.write((1 shl 6) or (len shr 11))
+                        out.write((len and 0x7FF) shr 3)
+                        out.write(((len and 7) shl 5) or 0x1F)
+                        out.write(0xFC)
+                        out.write(data)
+                    }
+                    codec.releaseOutputBuffer(o, false)
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                }
+            }
+            codec.stop(); codec.release()
+            if (out.size() > 100) out.toByteArray() else null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // ---------- Gemini ----------
@@ -52,12 +139,13 @@ object Stt {
             .toString()
     }
 
-    private fun gemini(key: String, audio: ByteArray): String {
+    private fun gemini(key: String, pcm: ByteArray): String {
+        val small = aac(pcm)
         val parts = JSONArray()
             .put(JSONObject().put("text", PROMPT))
             .put(JSONObject().put("inline_data", JSONObject()
-                .put("mime_type", "audio/wav")
-                .put("data", Base64.encodeToString(audio, Base64.NO_WRAP))))
+                .put("mime_type", if (small != null) "audio/aac" else "audio/wav")
+                .put("data", Base64.encodeToString(small ?: wav(pcm), Base64.NO_WRAP))))
         return geminiCall(key, parts)
     }
 

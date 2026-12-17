@@ -44,16 +44,21 @@ class VoiceService : AccessibilityService() {
     private var anim: ObjectAnimator? = null
     @Volatile var state = IDLE
         private set
-    private var target: AccessibilityNodeInfo? = null   // বাটন চাপার সময় যে লেখার ঘরে ছিলাম
+    private var target: AccessibilityNodeInfo? = null
+    var lastSec = 0.0   // বাটন চাপার সময় যে লেখার ঘরে ছিলাম
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         showBubble()
+        KeepAliveService.start(this)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    // কোনো কারণে বাটন হারিয়ে গেলে আবার দেখাই
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (bubble == null) showBubble()
+    }
     override fun onInterrupt() {}
 
     override fun onDestroy() {
@@ -260,7 +265,7 @@ class VoiceService : AccessibilityService() {
                 ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
             try { if (old != null) cm.setPrimaryClip(old) } catch (_: Exception) {}
-            if (ok) setState(IDLE, "✅ লেখা হয়েছে") else copyFallback(text)
+            if (ok) setState(IDLE, "✅ লেখা হয়েছে (" + String.format("%.1f", lastSec) + " সে)") else copyFallback(text)
         }, 300)
     }
 
@@ -279,9 +284,12 @@ object Dictation {
         val app = ctx.applicationContext
         VoiceService.instance?.setState(VoiceService.WORKING, "লিখছি…")
         thread {
+            val t0 = System.currentTimeMillis()
             val result = try { Result.success(Stt.transcribe(app, pcm)) } catch (e: Exception) { Result.failure(e) }
+            val sec = (System.currentTimeMillis() - t0) / 1000.0
             main.post {
                 val svc = VoiceService.instance
+                svc?.lastSec = sec
                 result.onSuccess { text ->
                     Prefs.putString(app, "last", if (text.isBlank()) "(কিছু শোনা যায়নি)" else text)
                     when {

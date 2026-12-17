@@ -30,6 +30,7 @@ class SetupActivity : Activity() {
     private lateinit var provGemini: Button
     private lateinit var provGroq: Button
     private lateinit var keyBox: EditText
+    private lateinit var crashState: TextView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -90,7 +91,18 @@ class SetupActivity : Activity() {
         c4.addView(btn("ব্যাটারি সীমা তুলে দাও") {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
-        c4.addView(note("iQOO/vivo ফোনে আরও: সেটিংস → Battery → Background power consumption → Voice Type → \"Allow\"। আর Recent apps-এ Voice Type নিচে টেনে 🔒 লক করে রাখো।"))
+        c4.addView(btn("নোটিফিকেশন অনুমতি দাও (সবসময় চালু রাখতে)") {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        })
+        c4.addView(note("iQOO/vivo ফোনে অবশ্যই করো:\n১) Settings → Battery → Background power consumption management → Voice Type → \"Allow\"\n২) Settings → Apps → App manager → Voice Type → Autostart চালু\n৩) Recent apps-এ Voice Type কার্ড নিচে টেনে 🔒 লক করো\n৪) Wispr Flow আর দরকার না হলে Accessibility থেকে বন্ধ রাখো"))
+        c4.addView(btn("অ্যাপের সেটিংস খুলো") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+
+        // ক্র্যাশ লগ
+        val c6 = card(root, "সমস্যার রিপোর্ট")
+        crashState = state(c6)
+        c6.addView(btn("রিপোর্ট মুছে ফেলো") { Prefs.putString(this, "crash", ""); refresh() })
 
         // পরীক্ষা
         val c5 = card(root, "এখানে পরীক্ষা করো")
@@ -105,6 +117,7 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        KeepAliveService.start(this)
         refresh()
     }
 
@@ -126,6 +139,8 @@ class SetupActivity : Activity() {
         val hasKey = (if (p == "groq") Prefs.groqKey(this) else Prefs.geminiKey(this)).isNotEmpty()
         keyBox.hint = "$name key এখানে পেস্ট করো"
         keyState.text = if (hasKey) "✅ $name key সেভ আছে" else "⚠️ $name key নেই"
+        val crash = Prefs.getString(this, "crash", "")
+        crashState.text = if (crash.isEmpty()) "✅ কোনো ক্র্যাশ হয়নি" else "⚠️ অ্যাপ ক্র্যাশ করেছিল — এই লেখার স্ক্রিনশট পাঠাও:\n$crash"
         val last = Prefs.getString(this, "last", "")
         if (last.isNotEmpty()) keyState.text = keyState.text.toString() + "\nশেষ ভয়েস: " + last
     }
