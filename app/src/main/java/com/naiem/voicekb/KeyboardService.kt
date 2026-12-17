@@ -196,6 +196,10 @@ class KeyboardService : InputMethodService() {
             setStatus("থামানো হচ্ছে...")
             return
         }
+        if (KeyStore.get(this).isEmpty()) {
+            setStatus("API key নেই। Voice Keyboard অ্যাপ খুলে key বসাও")
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             setStatus("মাইক পারমিশন নেই। অ্যাপের সেটআপ স্ক্রিন থেকে দাও।")
             return
@@ -255,8 +259,8 @@ class KeyboardService : InputMethodService() {
 
     // Google Cloud Speech-to-Text (বাংলা + ইংরেজি মিশ্র)। কী না থাকলে স্পষ্ট বার্তা দেয়।
     private fun transcribe(pcm: ByteArray): String {
-        val key = BuildConfig.GOOGLE_STT_KEY
-        if (key.isEmpty()) throw IllegalStateException("STT কী বসানো নেই")
+        val key = KeyStore.get(this)
+        if (key.isEmpty()) throw IllegalStateException("API key নেই। Voice Keyboard অ্যাপ খুলে key বসাও")
         if (pcm.isEmpty()) return ""
 
         val config = JSONObject()
