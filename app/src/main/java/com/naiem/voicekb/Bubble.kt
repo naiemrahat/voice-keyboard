@@ -68,13 +68,16 @@ class BubbleService : Service() {
         // আগে নোটিফিকেশন (না দিলে Android অ্যাপ বন্ধ করে দেয়)
         try {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("alive", "Voice Type চালু", NotificationManager.IMPORTANCE_MIN))
+            nm.createNotificationChannel(NotificationChannel("alive", "Voice Type চালু", NotificationManager.IMPORTANCE_LOW))
             val open = PendingIntent.getActivity(this, 0, Intent(this, SetupActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val talk = PendingIntent.getActivity(this, 1,
+                Intent(this, RecordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
             val n = Notification.Builder(this, "alive")
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle("🎤 Voice Type চালু আছে")
                 .setContentText("ভাসমান বাটন চেপে কথা বলুন · Built by Naiem")
                 .setContentIntent(open)
+                .addAction(Notification.Action.Builder(null, "🎤 বলো / ⏹ থামাও", talk).build())
                 .setOngoing(true)
                 .build()
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -83,6 +86,7 @@ class BubbleService : Service() {
         instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         if (Settings.canDrawOverlays(this)) showBubble()
+        else Prefs.putString(this, "bubble_err", "অন্য অ্যাপের উপরে দেখানোর অনুমতি নেই")
         // অফলাইন মডেল আগে থেকে লোড করে রাখি, যাতে প্রথমবার দেরি না হয়
         if (Prefs.getString(this, "net", "auto") != "online" && OfflineStt.ready(this)) {
             thread { try { OfflineStt.load(applicationContext) } catch (_: Throwable) {} }
@@ -181,7 +185,9 @@ class BubbleService : Service() {
             wm?.addView(t, l); label = t; lp = l
             wm?.addView(v, p); bubble = v; bp = p
             placeLabel()
-        } catch (_: Exception) {
+            Prefs.putString(this, "bubble_err", "")
+        } catch (e: Throwable) {
+            Prefs.putString(this, "bubble_err", e.javaClass.simpleName + ": " + (e.message ?: ""))
         }
     }
 

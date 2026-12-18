@@ -72,6 +72,10 @@ class SetupActivity : Activity() {
         bubbleState = state(c0)
         bubbleBtn = btn("ভাসমান বাটন চালু করো") { toggleBubble() }
         c0.addView(bubbleBtn)
+        c0.addView(btn("অ্যাপের অনুমতি খুলো (Display pop-up / Floating window)") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        c0.addView(note("বাটন না এলেও ব্যবহার করা যাবে: ① নোটিফিকেশন বার নামিয়ে Voice Type-এর \"🎤 বলো / ⏹ থামাও\" চাপো, অথবা ② Quick Settings-এর পেন্সিল/এডিট থেকে \"Voice Type\" টাইল যোগ করে সেটা চাপো। আবার চাপলে লেখা বসে যাবে।"))
         c0.addView(note("প্রথমবার \"অন্য অ্যাপের উপরে দেখানো\" (Display over other apps) অনুমতি চাইবে — Voice Type চালু করে ফিরে এসো। vivo/iQOO-তে \"Display pop-up windows\" অনুমতিও চালু রাখো (অ্যাপের সেটিংস → Permissions)।"))
 
         // ধাপ ১
@@ -229,7 +233,9 @@ class SetupActivity : Activity() {
             on -> "⏳ চালু হচ্ছে…"
             else -> "⏸ বন্ধ করা আছে"
         }
-        bubbleBtn.text = if (on && canDraw) "ভাসমান বাটন বন্ধ করো" else "ভাসমান বাটন চালু করো"
+        val berr = Prefs.getString(this, "bubble_err", "")
+        if (berr.isNotEmpty()) bubbleState.text = bubbleState.text.toString() + "\n❌ বাটন বসানো যায়নি: " + berr
+                bubbleBtn.text = if (on && canDraw) "ভাসমান বাটন বন্ধ করো" else "ভাসমান বাটন চালু করো"
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         battState.text = if (pm.isIgnoringBatteryOptimizations(packageName)) "✅ ব্যাটারি সীমা নেই" else "⚠️ ব্যাটারি সেভার বন্ধ করে দিতে পারে"
         val p = Prefs.provider(this)

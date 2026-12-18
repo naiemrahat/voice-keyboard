@@ -32,6 +32,9 @@ class RecordActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         )
+        // নোটিফিকেশন/টাইল থেকে দ্বিতীয়বার চাপলে: থামিয়ে লিখে দাও
+        MicService.current?.let { it.stop(true); finish(); return }
+        VoiceService.instance?.captureTarget()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             BubbleService.instance?.setState(BubbleService.ERROR, "মাইক পারমিশন নেই — অ্যাপ খুলে দাও")
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

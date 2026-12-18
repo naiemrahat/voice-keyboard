@@ -67,6 +67,18 @@
                 android:value="Shows the floating voice-typing button over other apps" />
         </service>
 
+        <!-- Quick Settings টাইল -->
+        <service
+            android:name=".VoiceTile"
+            android:exported="true"
+            android:icon="@drawable/ic_mic"
+            android:label="Voice Type"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- ফোন চালু হলে ভাসমান বাটন আবার চালু -->
         <receiver
             android:name=".BootReceiver"
