@@ -127,6 +127,7 @@ class BubbleService : Service() {
         val dm = resources.displayMetrics
         p.x = Prefs.getInt(this, "bx", dm.widthPixels - size - dp(6))
         p.y = Prefs.getInt(this, "by", dm.heightPixels / 3)
+        clamp(p)
 
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
         var longFired = false
@@ -159,8 +160,9 @@ class BubbleService : Service() {
                     } else if (moved) {
                         val w = resources.displayMetrics.widthPixels
                         p.x = if (p.x + size / 2 < w / 2) dp(4) else w - size - dp(4)
+                        clamp(p)
                         wm?.updateViewLayout(v, p); placeLabel()
-                        Prefs.putInt(this, "bx", p.x); Prefs.putInt(this, "by", p.y)
+                        if (!landscape()) { Prefs.putInt(this, "bx", p.x); Prefs.putInt(this, "by", p.y) }
                     } else {
                         v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                         onBubbleTap()
@@ -184,10 +186,40 @@ class BubbleService : Service() {
         try {
             wm?.addView(t, l); label = t; lp = l
             wm?.addView(v, p); bubble = v; bp = p
+            if (landscape()) { v.visibility = View.GONE }
             placeLabel()
             Prefs.putString(this, "bubble_err", "")
         } catch (e: Throwable) {
             Prefs.putString(this, "bubble_err", e.javaClass.simpleName + ": " + (e.message ?: ""))
+        }
+    }
+
+    private fun landscape() =
+        resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    // বাটন যেন কখনো স্ক্রিনের বাইরে না যায়
+    private fun clamp(p: WindowManager.LayoutParams) {
+        val dm = resources.displayMetrics
+        p.x = p.x.coerceIn(0, maxOf(0, dm.widthPixels - size))
+        p.y = p.y.coerceIn(dp(24), maxOf(dp(24), dm.heightPixels - size - dp(48)))
+    }
+
+    // ফোন আড়াআড়ি (গেম/ভিডিও) হলে বাটন লুকাই, খাড়া হলে সেভ করা জায়গায় ফিরিয়ে আনি
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val v = bubble ?: return
+        val p = bp ?: return
+        if (landscape()) {
+            v.visibility = View.GONE
+            label?.visibility = View.GONE
+        } else {
+            val dm = resources.displayMetrics
+            p.x = Prefs.getInt(this, "bx", dm.widthPixels - size - dp(6))
+            p.y = Prefs.getInt(this, "by", dm.heightPixels / 3)
+            clamp(p)
+            v.visibility = View.VISIBLE
+            try { wm?.updateViewLayout(v, p) } catch (_: Throwable) {}
+            placeLabel()
         }
     }
 

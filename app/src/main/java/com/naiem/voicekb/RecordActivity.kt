@@ -69,7 +69,11 @@ class MicService : Service() {
             val n = Notification.Builder(this, "mic")
                 .setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle("🎤 শুনছি…")
-                .setContentText("শেষ হলে ভাসমান বাটন আবার চাপো")
+                .setContentText("শেষ হলে ভাসমান বাটন আবার চাপো, বা নিচের ⏹ চাপো")
+                .addAction(Notification.Action.Builder(null, "⏹ থামাও, লিখে দাও",
+                    android.app.PendingIntent.getActivity(this, 3,
+                        Intent(this, RecordActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        android.app.PendingIntent.FLAG_IMMUTABLE)).build())
                 .setOngoing(true)
                 .build()
             startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
