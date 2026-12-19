@@ -71,5 +71,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk voice-keyboard.apk
-          gh release view latest >/dev/null 2>&1 || gh release create latest --title "latest" --notes "Latest test build" --latest
-          gh release upload latest voice-keyboard.apk --clobber
+          cp voice-keyboard.apk voice-keyboard-0.30.apk
+          gh release view test-030 >/dev/null 2>&1 || gh release create test-030 --title "test 0.30" --notes "Old 0.30 code for install test" --latest=false
+          gh release upload test-030 voice-keyboard-0.30.apk --clobber
