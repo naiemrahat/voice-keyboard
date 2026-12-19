@@ -17,6 +17,15 @@ object Stt {
 
     const val SAMPLE_RATE = 16000
 
+    @Volatile var cleanMode = false
+
+    // "পরিষ্কার" মোডে শুধু এই নিয়মগুলো যোগ হয় — কথার ধরন বা আঞ্চলিক শব্দ বদলানো নিষেধ
+    private const val CLEAN_RULES =
+        " CLEAN MODE (exception to verbatim, nothing else changes): remove only (1) hesitation sounds like আ, আআ, উম, হুম, um, uh; " +
+            "(2) a word or short phrase that was accidentally repeated right after itself by stumbling, e.g. \"আমি যাবো যাবো কি যাবো না\" -> \"আমি যাবো কি যাবো না\"; " +
+            "(3) a false start that the speaker abandoned and restarted. Keep intentional repetition such as আস্তে আস্তে, ধীরে ধীরে, মাঝে মাঝে, " +
+            "and keep the speaker's regional/dialect words, word forms, word order and style exactly as spoken. Do not rephrase or correct anything else."
+
     private const val PROMPT =
         "You are a strict verbatim speech-to-text transcriber, not an editor. Write down exactly the words the main speaker said, in the same order. " +
             "NEVER correct grammar, NEVER change verb forms, NEVER replace regional, dialect or informal Bangla words with standard ones " +
@@ -45,6 +54,7 @@ object Stt {
 
     // মোড: auto = ইন্টারনেট থাকলে অনলাইন, না থাকলে অফলাইন; online; offline
     fun transcribe(ctx: Context, pcm: ByteArray): String {
+        cleanMode = Prefs.getString(ctx, "clean", "1") == "1"
         val voice = normalize(trimSilence(pcm))
         if (voice.size < SAMPLE_RATE / 2) return ""   // ¼ সেকেন্ডের কম কথা
         val mode = Prefs.getString(ctx, "net", "auto")
@@ -54,8 +64,9 @@ object Stt {
         fun offline(): String {
             lastOffline = true
             lastEngine = "অফলাইন"
-            return if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.transcribeEn(ctx, voice)
-            else EnglishWords.apply(ctx, OfflineStt.transcribe(ctx, voice))
+            val t = if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.transcribeEn(ctx, voice)
+                else EnglishWords.apply(ctx, OfflineStt.transcribe(ctx, voice))
+            return if (cleanMode) Cleanup.apply(t) else t
         }
 
         if (mode == "offline") return offline()
@@ -88,6 +99,7 @@ object Stt {
         lastEngine = if (Prefs.provider(ctx) == "groq") "Groq" else "Gemini"
         return when (Prefs.provider(ctx)) {
             "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, wav(voice))
+                .let { if (cleanMode) Cleanup.apply(it) else it }
             else -> gemini(ctx, Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)
         }.trim().removeSurrounding("\"").trim()
     }
@@ -220,7 +232,7 @@ object Stt {
         val gen = JSONObject().put("temperature", 0)
         if (noThinking) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         return JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", PROMPT))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", PROMPT + if (cleanMode) CLEAN_RULES else "")))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
             .put("generationConfig", gen)
             .toString()

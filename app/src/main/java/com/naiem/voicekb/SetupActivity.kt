@@ -45,6 +45,8 @@ class SetupActivity : Activity() {
     private lateinit var lEn: Button
     private lateinit var sNormal: Button
     private lateinit var sFast: Button
+    private lateinit var cClean: Button
+    private lateinit var cExact: Button
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -123,6 +125,14 @@ class SetupActivity : Activity() {
         srow.addView(sNormal, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         srow.addView(sFast, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c3.addView(srow)
+        c3.addView(note("লেখার ধরন: \"পরিষ্কার\" শুধু আ/উম আর ভুল করে দুইবার বলা শব্দ বাদ দেয় — তোমার আঞ্চলিক শব্দ ও কথার ধরন বদলায় না। \"হুবহু\" সব শব্দ যেমন বলা তেমন লেখে।"))
+        val crow = LinearLayout(this)
+        crow.orientation = LinearLayout.HORIZONTAL
+        cClean = btn("পরিষ্কার") { Prefs.putString(this, "clean", "1"); refresh() }
+        cExact = btn("হুবহু") { Prefs.putString(this, "clean", "0"); refresh() }
+        crow.addView(cClean, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        crow.addView(cExact, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        c3.addView(crow)
 
         // অফলাইন
         val c7 = card(root, "অফলাইন মোড (ইন্টারনেট ছাড়া)")
@@ -256,6 +266,9 @@ class SetupActivity : Activity() {
         val ol = Prefs.getString(this, "offlang", "bn")
         lBn.alpha = if (ol == "bn") 1f else 0.45f
         lEn.alpha = if (ol == "en") 1f else 0.45f
+        val cl = Prefs.getString(this, "clean", "1")
+        cClean.alpha = if (cl == "1") 1f else 0.45f
+        cExact.alpha = if (cl == "0") 1f else 0.45f
         val sp = Prefs.getString(this, "speed", "normal")
         sNormal.alpha = if (sp == "normal") 1f else 0.45f
         sFast.alpha = if (sp == "fast") 1f else 0.45f
