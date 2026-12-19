@@ -23,6 +23,9 @@ android {
             storePassword = "voicekb123"
             keyAlias = "voicekb"
             keyPassword = "voicekb123"
+            enableV1Signing = true   // পুরনো পদ্ধতির সার্টিফিকেট (vivo ইনস্টলার এটা খোঁজে)
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 
