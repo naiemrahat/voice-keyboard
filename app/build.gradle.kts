@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.naiem.voicekb"
+        applicationId = "com.naiem.bolo"   // নতুন পরিচয় (vivo আগেরটা আটকে দিয়েছে)
         minSdk = 34
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1) + 100
@@ -19,10 +19,11 @@ android {
     // স্থায়ী সাইনিং কী: নতুন বিল্ড পুরনোটার উপর আপডেট হিসেবে বসবে।
     signingConfigs {
         create("fixed") {
-            storeFile = file("release.keystore")
-            storePassword = "voicekb123"
-            keyAlias = "voicekb"
-            keyPassword = "voicekb123"
+            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "missing.p12")   // বিল্ডের সময় গোপন বাক্য থেকে তৈরি হয়
+            storeType = "pkcs12"
+            storePassword = System.getenv("SIGN_PASSWORD") ?: ""   // GitHub Secret থেকে আসে
+            keyAlias = "voicetype"
+            keyPassword = System.getenv("SIGN_PASSWORD") ?: ""
             enableV1Signing = true   // পুরনো পদ্ধতির সার্টিফিকেট (vivo ইনস্টলার এটা খোঁজে)
             enableV2Signing = true
             enableV3Signing = true
