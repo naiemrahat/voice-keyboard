@@ -232,7 +232,7 @@ object Stt {
         val gen = JSONObject().put("temperature", 0)
         if (noThinking) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         return JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", PROMPT + if (cleanMode) CLEAN_RULES else "")))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", (PROMPT + (if (cleanMode) CLEAN_RULES else ""))))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
             .put("generationConfig", gen)
             .toString()
