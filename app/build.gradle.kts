@@ -52,6 +52,8 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    // অফলাইন অনুবাদ (Google ML Kit, বাংলা ↔ English)
+    implementation("com.google.mlkit:translate:17.0.3")
     // অফলাইন কথা→লেখা (sherpa-onnx); বিল্ডের সময় GitHub Actions নামিয়ে আনে
     implementation(files("libs/sherpa-onnx.aar"))
 }

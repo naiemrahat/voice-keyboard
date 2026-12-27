@@ -47,6 +47,11 @@ class SetupActivity : Activity() {
     private lateinit var sFast: Button
     private lateinit var cClean: Button
     private lateinit var cExact: Button
+    private lateinit var tOff: Button
+    private lateinit var tBn: Button
+    private lateinit var tEn: Button
+    private lateinit var mtState: TextView
+    private lateinit var mtBtn: Button
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -133,6 +138,21 @@ class SetupActivity : Activity() {
         crow.addView(cClean, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         crow.addView(cExact, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         c3.addView(crow)
+
+        // অনুবাদ
+        val ct = card(root, "অনুবাদ")
+        ct.addView(note("চালু করলে যা বলবে তার অনুবাদটা বসবে। ভাসমান 🎤 বাটন চেপে ধরেও বদলানো যায়; চালু থাকলে বাটনের কোণে \"EN\" বা \"বাং\" দেখাবে।"))
+        val trow = LinearLayout(this)
+        trow.orientation = LinearLayout.HORIZONTAL
+        tOff = btn("বন্ধ") { setTranslate("off") }
+        tBn = btn("বাংলা→EN") { setTranslate("bn2en") }
+        tEn = btn("EN→বাংলা") { setTranslate("en2bn") }
+        for (b in listOf(tOff, tBn, tEn)) trow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        ct.addView(trow)
+        ct.addView(note("ইন্টারনেট ছাড়া অনুবাদ চাইলে একবার অনুবাদ মডেল নামাও (প্রায় ৩০ MB)। অফলাইন অনুবাদ সহজ বাক্যে ভালো, অনলাইনের মতো নিখুঁত না।"))
+        mtState = state(ct)
+        mtBtn = btn("অফলাইন অনুবাদ মডেল নামাও") { downloadMt() }
+        ct.addView(mtBtn)
 
         // অফলাইন
         val c7 = card(root, "অফলাইন মোড (ইন্টারনেট ছাড়া)")
@@ -266,6 +286,14 @@ class SetupActivity : Activity() {
         val ol = Prefs.getString(this, "offlang", "bn")
         lBn.alpha = if (ol == "bn") 1f else 0.45f
         lEn.alpha = if (ol == "en") 1f else 0.45f
+        val tm = Translate.mode(this)
+        tOff.alpha = if (tm == "off") 1f else 0.45f
+        tBn.alpha = if (tm == "bn2en") 1f else 0.45f
+        tEn.alpha = if (tm == "en2bn") 1f else 0.45f
+        if (!downloading) {
+            mtState.text = if (Translate.offlineReady(this)) "✅ অফলাইন অনুবাদ মডেল নামানো আছে" else "⚠️ অফলাইন অনুবাদ মডেল নামানো নেই (অনলাইনে অনুবাদ চলবে)"
+            mtBtn.visibility = if (Translate.offlineReady(this)) android.view.View.GONE else android.view.View.VISIBLE
+        }
         val cl = Prefs.getString(this, "clean", "1")
         cClean.alpha = if (cl == "1") 1f else 0.45f
         cExact.alpha = if (cl == "0") 1f else 0.45f
@@ -306,6 +334,30 @@ class SetupActivity : Activity() {
             BubbleService.start(this)
         }
         window.decorView.postDelayed({ refresh() }, 400)
+    }
+
+    private fun setTranslate(m: String) {
+        Prefs.putString(this, "translate", m)
+        BubbleService.instance?.updateBadge()
+        refresh()
+    }
+
+    private fun downloadMt() {
+        if (downloading) return
+        downloading = true
+        mtBtn.isEnabled = false
+        mtState.text = "⏳ অনুবাদ মডেল নামানো হচ্ছে… (স্ক্রিন খোলা রাখো)"
+        val app = applicationContext
+        thread {
+            val msg = try { Translate.downloadOffline(app); "✅ নামানো শেষ। এখন ইন্টারনেট ছাড়াও অনুবাদ হবে।" }
+                catch (e: Exception) { "❌ " + (e.message ?: "নামানো যায়নি") }
+            runOnUiThread {
+                downloading = false
+                mtBtn.isEnabled = true
+                refresh()
+                mtState.text = msg
+            }
+        }
     }
 
     private fun setNet(n: String) {

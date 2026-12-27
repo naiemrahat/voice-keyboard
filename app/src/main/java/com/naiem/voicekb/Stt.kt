@@ -49,24 +49,42 @@ object Stt {
     }
 
     @Volatile var lastOffline = false
+    @Volatile var translateMode = "off"   // অনুবাদ মোড (Translate.kt দেখো)
+
+    private fun translatePrompt(mode: String) = if (mode == "en2bn")
+        "You are an interpreter. Listen to the speech and output ONLY a natural, accurate Bangla translation of what the speaker said, " +
+            "written in Bengali script in everyday Bangladeshi conversational style. Keep the meaning and tone; keep names as they are. " +
+            "No explanations, no quotes, no original text. If there is no clear speech, output nothing."
+    else
+        "You are an interpreter. Listen to the speech (mostly Bangla, may include English words) and output ONLY a natural, accurate English translation " +
+            "of what the speaker said. Keep the meaning and tone (casual stays casual); keep names as they are. Drop hesitation sounds and accidental repeats. " +
+            "No explanations, no quotes, no original text. If there is no clear speech, output nothing."
     @Volatile var lastEngine = ""   // কোন সার্ভিস লিখেছে (বাটনের পাশে দেখাই)
     @Volatile private var deadline = 0L   // পুরো অনলাইন চেষ্টার শেষ সময়
 
     // মোড: auto = ইন্টারনেট থাকলে অনলাইন, না থাকলে অফলাইন; online; offline
     fun transcribe(ctx: Context, pcm: ByteArray): String {
         cleanMode = Prefs.getString(ctx, "clean", "1") == "1"
+        translateMode = Translate.mode(ctx)
+        val tr = translateMode
         val voice = normalize(trimSilence(pcm))
         if (voice.size < SAMPLE_RATE / 2) return ""   // ¼ সেকেন্ডের কম কথা
         val mode = Prefs.getString(ctx, "net", "auto")
-        val offlineOk = if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.enReady(ctx) else OfflineStt.ready(ctx)
+        // অনুবাদ চালু থাকলে অফলাইনে কোন ভাষার মডেল লাগবে সেটা দিক দেখে ঠিক হয়
+        val offLang = when (tr) { "bn2en" -> "bn"; "en2bn" -> "en"; else -> Prefs.getString(ctx, "offlang", "bn") }
+        val offlineOk = (if (offLang == "en") OfflineStt.enReady(ctx) else OfflineStt.ready(ctx)) &&
+            (tr == "off" || Translate.offlineReady(ctx) || OfflineStt.online(ctx))
         val hasKey = (if (Prefs.provider(ctx) == "groq") Prefs.groqKey(ctx) else Prefs.geminiKey(ctx)).isNotEmpty()
 
         fun offline(): String {
             lastOffline = true
             lastEngine = "অফলাইন"
-            val t = if (Prefs.getString(ctx, "offlang", "bn") == "en") OfflineStt.transcribeEn(ctx, voice)
+            val t0 = if (offLang == "en") OfflineStt.transcribeEn(ctx, voice)
                 else EnglishWords.apply(ctx, OfflineStt.transcribe(ctx, voice))
-            return if (cleanMode) Cleanup.apply(t) else t
+            val t = if (cleanMode) Cleanup.apply(t0) else t0
+            if (tr == "off") return t
+            lastEngine = "অফলাইন + অনুবাদ"
+            return Translate.apply(ctx, t, tr)
         }
 
         if (mode == "offline") return offline()
@@ -85,7 +103,11 @@ object Stt {
                 if (busy && Prefs.provider(ctx) != "groq" && Prefs.groqKey(ctx).isNotEmpty()) {
                     deadline = System.currentTimeMillis() + 12_000L
                     lastEngine = "Groq (Gemini ব্যস্ত ছিল)"
-                    groq(Prefs.groqKey(ctx), wav(voice)).trim()
+                    when (tr) {
+                        "bn2en" -> groq(Prefs.groqKey(ctx), wav(voice), toEnglish = true).trim()
+                        "en2bn" -> Translate.apply(ctx, groq(Prefs.groqKey(ctx), wav(voice)).trim(), tr)
+                        else -> groq(Prefs.groqKey(ctx), wav(voice)).trim()
+                    }
                 } else throw e
             }
         } catch (e: Exception) {
@@ -96,10 +118,16 @@ object Stt {
     }
 
     private fun online(ctx: Context, voice: ByteArray): String {
-        lastEngine = if (Prefs.provider(ctx) == "groq") "Groq" else "Gemini"
+        lastEngine = (if (Prefs.provider(ctx) == "groq") "Groq" else "Gemini") + (if (translateMode != "off") " + অনুবাদ" else "")
         return when (Prefs.provider(ctx)) {
-            "groq" -> groq(Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, wav(voice))
-                .let { if (cleanMode) Cleanup.apply(it) else it }
+            "groq" -> {
+                val gk = Prefs.groqKey(ctx).ifEmpty { throw IllegalStateException("Groq key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }
+                when (translateMode) {
+                    "bn2en" -> groq(gk, wav(voice), toEnglish = true)
+                    "en2bn" -> Translate.apply(ctx, groq(gk, wav(voice)), "en2bn")
+                    else -> groq(gk, wav(voice)).let { if (cleanMode) Cleanup.apply(it) else it }
+                }
+            }
             else -> gemini(ctx, Prefs.geminiKey(ctx).ifEmpty { throw IllegalStateException("Gemini key বসানো নেই। Voice Type অ্যাপ খুলে key দাও") }, voice)
         }.trim().removeSurrounding("\"").trim()
     }
@@ -232,7 +260,8 @@ object Stt {
         val gen = JSONObject().put("temperature", 0)
         if (noThinking) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         return JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", (PROMPT + (if (cleanMode) CLEAN_RULES else ""))))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
+                if (translateMode != "off") translatePrompt(translateMode) else (PROMPT + (if (cleanMode) CLEAN_RULES else ""))))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
             .put("generationConfig", gen)
             .toString()
@@ -241,7 +270,8 @@ object Stt {
     private fun gemini(ctx: Context, key: String, pcm: ByteArray): String {
         val small = aac(pcm)
         val parts = JSONArray()
-            .put(JSONObject().put("text", "Transcribe this audio word for word, exactly as spoken. Do not rephrase."))
+            .put(JSONObject().put("text", if (translateMode == "off") "Transcribe this audio word for word, exactly as spoken. Do not rephrase."
+                else "Translate what is said in this audio, as instructed."))
             .put(JSONObject().put("inline_data", JSONObject()
                 .put("mime_type", if (small != null) "audio/aac" else "audio/wav")
                 .put("data", Base64.encodeToString(small ?: wav(pcm), Base64.NO_WRAP))))
@@ -308,8 +338,36 @@ object Stt {
         throw IllegalStateException(last)
     }
 
+    // শুধু লেখা অনুবাদ (Groq/অফলাইনের লেখার পর)
+    fun geminiTranslateText(ctx: Context, text: String, mode: String): String {
+        val target = if (mode == "en2bn") "Bangla (Bengali script, everyday Bangladeshi conversational style)" else "English"
+        val parts = JSONArray().put(JSONObject().put("text",
+            "Translate the following text into $target. Output ONLY the translation, nothing else.\n\n$text"))
+        val saved = translateMode
+        translateMode = "off"   // অডিওর নির্দেশনা না পাঠাই
+        try {
+            val body = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", JSONObject().put("temperature", 0).put("thinkingConfig", JSONObject().put("thinkingBudget", 0)))
+                .toString().toByteArray(Charsets.UTF_8)
+            for (model in listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest")) {
+                val (code, resp) = post("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
+                    mapOf("Content-Type" to "application/json", "x-goog-api-key" to Prefs.geminiKey(ctx)), body)
+                if (code in 200..299) {
+                    val ps = JSONObject(resp).optJSONArray("candidates")?.getJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+                    val sb = StringBuilder()
+                    for (i in 0 until ps.length()) if (!ps.getJSONObject(i).optBoolean("thought")) sb.append(ps.getJSONObject(i).optString("text"))
+                    if (sb.isNotBlank()) return sb.toString().trim()
+                }
+            }
+            throw IllegalStateException("অনুবাদ সার্ভার কাজ করছে না")
+        } finally {
+            translateMode = saved
+        }
+    }
+
     // ---------- Groq Whisper ----------
-    private fun groq(key: String, audio: ByteArray): String {
+    private fun groq(key: String, audio: ByteArray, toEnglish: Boolean = false): String {
         val boundary = "----vt" + System.currentTimeMillis()
         val body = ByteArrayOutputStream()
         fun field(name: String, value: String) {
@@ -323,7 +381,7 @@ object Stt {
         body.write("\r\n--$boundary--\r\n".toByteArray())
 
         val (code, text) = post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
+            if (toEnglish) "https://api.groq.com/openai/v1/audio/translations" else "https://api.groq.com/openai/v1/audio/transcriptions",
             mapOf("Authorization" to "Bearer $key", "Content-Type" to "multipart/form-data; boundary=$boundary"),
             body.toByteArray()
         )

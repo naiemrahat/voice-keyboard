@@ -55,6 +55,9 @@ class BubbleService : Service() {
     private var wm: WindowManager? = null
     private var bubble: ImageView? = null
     private var label: TextView? = null
+    private var badge: TextView? = null
+    private var badgeLp: WindowManager.LayoutParams? = null
+    private var menu: View? = null
     private var bp: WindowManager.LayoutParams? = null
     private var lp: WindowManager.LayoutParams? = null
     private var anim: ObjectAnimator? = null
@@ -97,7 +100,9 @@ class BubbleService : Service() {
     override fun onDestroy() {
         bubble?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
         label?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
-        bubble = null; label = null
+        badge?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
+        hideMenu()
+        bubble = null; label = null; badge = null
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -135,7 +140,7 @@ class BubbleService : Service() {
             if (!moved && state == IDLE || !moved && state == ERROR) {
                 longFired = true
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                toggleOfflineLang()
+                showMenu()
             }
         }
         v.setOnTouchListener { _, e ->
@@ -185,7 +190,18 @@ class BubbleService : Service() {
 
         try {
             wm?.addView(t, l); label = t; lp = l
+            // কোণের ছোট চিহ্ন: অনুবাদ চালু থাকলে "EN" বা "বাং"
+            val bg = TextView(this)
+            bg.textSize = 10f
+            bg.setTextColor(Color.WHITE)
+            bg.setPadding(dp(5), dp(1), dp(5), dp(1))
+            val bgd = GradientDrawable(); bgd.setColor(Color.parseColor("#16A34A")); bgd.cornerRadius = dp(8).toFloat(); bgd.setStroke(dp(1), Color.WHITE)
+            bg.background = bgd
+            bg.elevation = dp(8).toFloat()
+            val blp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false)
+            wm?.addView(bg, blp); badge = bg; badgeLp = blp
             wm?.addView(v, p); bubble = v; bp = p
+            updateBadge()
             if (landscape()) { v.visibility = View.GONE }
             placeLabel()
             Prefs.putString(this, "bubble_err", "")
@@ -212,6 +228,8 @@ class BubbleService : Service() {
         if (landscape()) {
             v.visibility = View.GONE
             label?.visibility = View.GONE
+            badge?.visibility = View.GONE
+            hideMenu()
         } else {
             val dm = resources.displayMetrics
             p.x = Prefs.getInt(this, "bx", dm.widthPixels - size - dp(6))
@@ -220,6 +238,7 @@ class BubbleService : Service() {
             v.visibility = View.VISIBLE
             try { wm?.updateViewLayout(v, p) } catch (_: Throwable) {}
             placeLabel()
+            updateBadge()
         }
     }
 
@@ -239,6 +258,80 @@ class BubbleService : Service() {
         l.x = if (onLeft) p.x + size + dp(6) else p.x - t.measuredWidth - dp(6)
         l.y = p.y + (size - t.measuredHeight) / 2
         try { wm?.updateViewLayout(t, l) } catch (_: Exception) {}
+        placeBadge()
+    }
+
+    private fun placeBadge() {
+        val p = bp ?: return; val b = badge ?: return; val l = badgeLp ?: return
+        b.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        l.x = p.x + size - b.measuredWidth + dp(4)
+        l.y = p.y - dp(4)
+        try { wm?.updateViewLayout(b, l) } catch (_: Exception) {}
+    }
+
+    fun updateBadge() {
+        main.post {
+            val b = badge ?: return@post
+            val m = Translate.mode(this)
+            b.text = when (m) { "bn2en" -> "EN"; "en2bn" -> "বাং"; else -> "" }
+            b.visibility = if (m == "off" || bubble?.visibility != View.VISIBLE) View.GONE else View.VISIBLE
+            placeBadge()
+        }
+    }
+
+    // চেপে ধরলে ছোট মেনু: অনুবাদ আর অফলাইন ভাষা
+    private fun showMenu() {
+        hideMenu()
+        val p = bp ?: return
+        val box = android.widget.LinearLayout(this)
+        box.orientation = android.widget.LinearLayout.VERTICAL
+        box.setPadding(dp(8), dp(8), dp(8), dp(8))
+        val g = GradientDrawable(); g.setColor(Color.parseColor("#F2202329")); g.cornerRadius = dp(16).toFloat()
+        box.background = g
+        box.elevation = dp(10).toFloat()
+
+        fun header(t: String) = box.addView(TextView(this).apply {
+            text = t; textSize = 12f; setTextColor(Color.parseColor("#9AA0A6")); setPadding(dp(10), dp(6), dp(10), dp(2))
+        })
+        fun item(t: String, selected: Boolean, action: () -> Unit) = box.addView(TextView(this).apply {
+            text = (if (selected) "✓  " else "    ") + t
+            textSize = 15f
+            setTextColor(if (selected) Color.parseColor("#7FA6FF") else Color.WHITE)
+            setPadding(dp(10), dp(9), dp(16), dp(9))
+            setOnClickListener { action(); hideMenu() }
+        })
+
+        val tm = Translate.mode(this)
+        header("অনুবাদ")
+        for (m in listOf("off", "bn2en", "en2bn")) item(Translate.label(m), tm == m) {
+            Prefs.putString(this, "translate", m)
+            updateBadge()
+            val warn = if (m != "off" && !Translate.offlineReady(this)) " (অফলাইনে অনুবাদ চাইলে অ্যাপ থেকে মডেল নামাও)" else ""
+            setState(IDLE, Translate.label(m) + warn)
+        }
+        header("অফলাইন ভাষা")
+        val ol = Prefs.getString(this, "offlang", "bn")
+        item("বাংলা", ol == "bn") { if (ol != "bn") toggleOfflineLang() }
+        item("English", ol == "en") { if (ol != "en") toggleOfflineLang() }
+        item("✕ বন্ধ", false) {}
+
+        val mp = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, true)
+        mp.flags = mp.flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        box.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val dm = resources.displayMetrics
+        val onLeft = p.x + size / 2 < dm.widthPixels / 2
+        mp.x = if (onLeft) p.x + size + dp(8) else p.x - box.measuredWidth - dp(8)
+        mp.y = (p.y - box.measuredHeight / 2 + size / 2).coerceIn(dp(24), maxOf(dp(24), dm.heightPixels - box.measuredHeight - dp(48)))
+        box.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { hideMenu(); true } else false
+        }
+        try { wm?.addView(box, mp); menu = box } catch (_: Throwable) {}
+        label?.visibility = View.GONE
+    }
+
+    private fun hideMenu() {
+        menu?.let { try { wm?.removeView(it) } catch (_: Throwable) {} }
+        menu = null
     }
 
     private val hideLabel = Runnable { label?.visibility = View.GONE }
