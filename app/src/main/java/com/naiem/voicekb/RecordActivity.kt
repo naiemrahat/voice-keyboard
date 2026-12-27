@@ -133,7 +133,7 @@ class MicService : Service() {
                     val now = System.currentTimeMillis()
                     frames++
                     noise = if (frames < 5) rms else if (rms < noise) noise * 0.7 + rms * 0.3 else noise * 0.995 + rms * 0.005
-                    val thr = maxOf(noise * 3.0, 120.0)
+                    val thr = maxOf(noise * 2.0, 90.0)   // এক বিঘত দূরের আস্তে কথাও যেন বাটনে দেখা যায়
                     val level = ((rms - thr) / maxOf(thr * 8, 400.0)).coerceIn(0.0, 1.0)
                     if (rms > thr) quietSince = now
                     if (now - lastUi > 80) {

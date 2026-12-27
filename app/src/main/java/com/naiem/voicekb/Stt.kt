@@ -30,7 +30,8 @@ object Stt {
     private const val MAIN_SPEAKER =
         "MAIN SPEAKER ONLY: the person holding the phone is the one whose voice is closest, loudest and clearest (direct, not echoing). " +
             "Write ONLY what that main speaker says. Completely ignore and never write: other people talking in the background or nearby, " +
-            "side conversations, TV, radio, videos, music, song lyrics, announcements, and any voice that is noticeably quieter, farther away or echoing. " +
+            "side conversations, TV, radio, videos, music, song lyrics, announcements, and voices that clearly come from far away in the room or echo. " +
+            "The main speaker may talk softly or quietly; a soft voice close to the phone IS the main speaker, always write it. " +
             "If another person interrupts or talks over the main speaker, skip that person's words and keep only the main speaker's. " +
             "If the only speech is background speech, output nothing. "
 
@@ -159,7 +160,7 @@ object Stt {
         val noise = sorted[n / 10]
         val peak = sorted[n - 1]
         // নিচু গলার কথাও যেন বাদ না পড়ে: সর্বোচ্চ আওয়াজের ১০%-এর বেশি হলেই কথা ধরি
-        val thr = minOf(maxOf(noise * 3.0, 120.0), peak * 0.15)
+        val thr = minOf(maxOf(noise * 2.0, 90.0), peak * 0.15)
         var first = energy.indexOfFirst { it > thr }
         var last = energy.indexOfLast { it > thr }
         if (first < 0) return ByteArray(0)
@@ -168,22 +169,49 @@ object Stt {
         return pcm.copyOfRange(first * frame, (last + 1) * frame)
     }
 
-    // আস্তে বলা কথার আওয়াজ একটু বাড়ায় (সর্বোচ্চ ৪ গুণ) — বেশি বাড়ালে পেছনের শব্দও বেড়ে যায়
+    // কাছের (এক বিঘত দূরের) গলা: আস্তে হলেও স্পষ্ট করে জোরে করি (সর্বোচ্চ ৮ গুণ)।
+    // দূরের গলা/পেছনের শব্দ (খুব নিচু মাত্রা) চাপা দিই, যাতে জোরে করার সময় সেগুলো না বাড়ে।
     fun normalize(pcm: ByteArray): ByteArray {
-        val n = pcm.size / 2
-        if (n == 0) return pcm
-        val mags = IntArray(n)
-        for (i in 0 until n) mags[i] = abs(((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 255)).toShort().toInt())
-        val sorted = mags.copyOf().also { it.sort() }
-        val ref = maxOf(sorted[(n * 0.995).toInt().coerceAtMost(n - 1)], 1)   // বিচ্ছিন্ন চড়া শব্দ বাদ দিয়ে
-        val gain = (12000.0 / ref).coerceIn(1.0, 4.0)
-        if (gain < 1.2) return pcm
-        val out = ByteArray(pcm.size)
-        for (i in 0 until n) {
-            val s = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 255)).toShort().toInt()
-            val v = (s * gain).toInt().coerceIn(-32767, 32767)
-            out[2 * i] = (v and 255).toByte()
-            out[2 * i + 1] = ((v shr 8) and 255).toByte()
+        val frame = SAMPLE_RATE / 50 * 2          // ২০ মি.সে.
+        val nf = pcm.size / frame
+        if (nf < 3) return pcm
+        val rms = DoubleArray(nf)
+        for (f in 0 until nf) {
+            var sum = 0.0; var i = f * frame
+            while (i < f * frame + frame) {
+                val v = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 255)).toShort().toInt()
+                sum += (v * v).toDouble(); i += 2
+            }
+            rms[f] = Math.sqrt(sum / (frame / 2))
+        }
+        val sorted = rms.sorted()
+        val noise = sorted[nf / 10]
+        // কাছের কথা বনাম দূরের শব্দের সীমা
+        val gate = maxOf(noise * 2.0, 90.0)
+        val speech = rms.filter { it > gate }.sorted()
+        if (speech.isEmpty()) return pcm
+        val ref = speech[(speech.size * 0.8).toInt().coerceAtMost(speech.size - 1)]   // কথার স্বাভাবিক জোর
+        val gain = (3500.0 / ref).coerceIn(1.0, 8.0)
+        // প্রতি ফ্রেমে কতটা রাখবো: কথা পুরো, দূরের শব্দ ২০%; কথার পরে ২৫০ মি.সে. ধরে রাখি যাতে শব্দের শেষ না কাটে
+        val keep = DoubleArray(nf)
+        var hold = 0
+        for (f in 0 until nf) {
+            if (rms[f] > gate) hold = 12 else if (hold > 0) hold--
+            keep[f] = if (hold > 0) 1.0 else 0.2
+        }
+        // আগে থেকেও ১০০ মি.সে. খুলে রাখি (শব্দের শুরু না কাটে), আর ধীরে বদলাই যাতে ক্লিক না হয়
+        for (f in nf - 1 downTo 0) if (keep[f] == 1.0) for (k in 1..5) if (f - k >= 0) keep[f - k] = 1.0
+        val out = pcm.copyOf()
+        var cur = keep[0]
+        for (f in 0 until nf) {
+            var i = f * frame
+            while (i < f * frame + frame) {
+                cur += (keep[f] - cur) * 0.01
+                val v = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 255)).toShort().toInt()
+                val o = (v * gain * cur).toInt().coerceIn(-32767, 32767)
+                out[i] = (o and 255).toByte(); out[i + 1] = ((o shr 8) and 255).toByte()
+                i += 2
+            }
         }
         return out
     }
