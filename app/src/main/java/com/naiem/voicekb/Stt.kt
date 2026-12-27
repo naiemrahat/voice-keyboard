@@ -26,6 +26,14 @@ object Stt {
             "(3) a false start that the speaker abandoned and restarted. Keep intentional repetition such as আস্তে আস্তে, ধীরে ধীরে, মাঝে মাঝে, " +
             "and keep the speaker's regional/dialect words, word forms, word order and style exactly as spoken. Do not rephrase or correct anything else."
 
+    // শুধু মূল বক্তার কথা: ফোনের সবচেয়ে কাছের, জোরালো, পরিষ্কার গলা। পেছনের কথা/টিভি/গান বাদ।
+    private const val MAIN_SPEAKER =
+        "MAIN SPEAKER ONLY: the person holding the phone is the one whose voice is closest, loudest and clearest (direct, not echoing). " +
+            "Write ONLY what that main speaker says. Completely ignore and never write: other people talking in the background or nearby, " +
+            "side conversations, TV, radio, videos, music, song lyrics, announcements, and any voice that is noticeably quieter, farther away or echoing. " +
+            "If another person interrupts or talks over the main speaker, skip that person's words and keep only the main speaker's. " +
+            "If the only speech is background speech, output nothing. "
+
     private const val PROMPT =
         "You are a strict verbatim speech-to-text transcriber, not an editor. Write down exactly the words the main speaker said, in the same order. " +
             "NEVER correct grammar, NEVER change verb forms, NEVER replace regional, dialect or informal Bangla words with standard ones " +
@@ -34,7 +42,7 @@ object Stt {
             "If a word is unclear, write what it sounds like; never guess a different word that fits the meaning better. " +
             "Bangla speech must be written in Bengali script (বাংলা অক্ষর), never in English letters. English speech must be written in English letters. " +
             "If one sentence mixes both languages, write each word in the language it was spoken in. " +
-            "Only transcribe the main speaker who is closest and loudest to the microphone; ignore background voices, TV, other people talking far away, and noise. " +
+            MAIN_SPEAKER +
             "Add only light punctuation; end Bangla sentences with । and questions with ?. " +
             "Output ONLY the transcript text with no quotes, labels or explanations. If there is no clear speech from the main speaker, output nothing."
 
@@ -54,11 +62,11 @@ object Stt {
     private fun translatePrompt(mode: String) = if (mode == "en2bn")
         "You are an interpreter. Listen to the speech and output ONLY a natural, accurate Bangla translation of what the speaker said, " +
             "written in Bengali script in everyday Bangladeshi conversational style. Keep the meaning and tone; keep names as they are. " +
-            "No explanations, no quotes, no original text. If there is no clear speech, output nothing."
+            "No explanations, no quotes, no original text. If there is no clear speech, output nothing. " + MAIN_SPEAKER
     else
         "You are an interpreter. Listen to the speech (mostly Bangla, may include English words) and output ONLY a natural, accurate English translation " +
             "of what the speaker said. Keep the meaning and tone (casual stays casual); keep names as they are. Drop hesitation sounds and accidental repeats. " +
-            "No explanations, no quotes, no original text. If there is no clear speech, output nothing."
+            "No explanations, no quotes, no original text. If there is no clear speech, output nothing. " + MAIN_SPEAKER
     @Volatile var lastEngine = ""   // কোন সার্ভিস লিখেছে (বাটনের পাশে দেখাই)
     @Volatile private var deadline = 0L   // পুরো অনলাইন চেষ্টার শেষ সময়
 
